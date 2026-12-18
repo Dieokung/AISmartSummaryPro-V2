@@ -1,0 +1,321 @@
+package com.aismart.summarypro
+
+import android.Manifest
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.PixelFormat
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.ViewConfiguration
+import android.view.WindowManager
+import android.widget.FrameLayout
+import androidx.annotation.MainThread
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.platform.ComposeView
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.savedstate.SavedStateRegistry
+import androidx.savedstate.SavedStateRegistryController
+import androidx.savedstate.SavedStateRegistryOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.aismart.summarypro.data.*
+import com.aismart.summarypro.ui.AppTheme
+import com.aismart.summarypro.ui.PopupContent
+import kotlinx.coroutines.*
+import kotlin.math.hypot
+
+private class OverlayOwner : LifecycleOwner, SavedStateRegistryOwner {
+    private val reg = LifecycleRegistry(this)
+    private val ssc = SavedStateRegistryController.create(this)
+    override val lifecycle: Lifecycle get() = reg
+    override val savedStateRegistry: SavedStateRegistry get() = ssc.savedStateRegistry
+
+    init {
+        ssc.performAttach()
+        ssc.performRestore(null)
+        reg.currentState = Lifecycle.State.RESUMED
+    }
+
+    fun destroy() { reg.currentState = Lifecycle.State.DESTROYED }
+}
+
+/**
+ * FrameLayout ที่รับท่าทางระดับหน้าต่าง (ใช้พิกัด raw เพื่อไม่ให้สั่นเวลาหน้าต่างขยับ)
+ * - ลากส่วนหัว (หรือทั้งก้อนเมื่ออยู่ใน Mini Popup) = ย้ายตำแหน่ง
+ * - ลากมุมล่างขวา = ปรับขนาด
+ * การแตะปกติ (ไม่ลากเกิน slop) ส่งต่อให้ Compose จัดการตามเดิม
+ */
+private class DragFrame(
+    ctx: Context,
+    private val headerPx: Int,
+    private val handlePx: Int,
+    private val isMini: () -> Boolean,
+    private val onMove: (Int, Int) -> Unit,
+    private val onResize: (Int, Int) -> Unit,
+    private val onEnd: () -> Unit
+) : FrameLayout(ctx) {
+    private enum class Mode { NONE, MOVE, RESIZE }
+
+    private var mode = Mode.NONE
+    private var lx = 0f
+    private var ly = 0f
+    private var sx = 0f
+    private var sy = 0f
+    private var dragging = false
+    private val slop = ViewConfiguration.get(ctx).scaledTouchSlop
+
+    private fun track(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                sx = e.rawX; sy = e.rawY; lx = sx; ly = sy
+                dragging = false
+                mode = when {
+                    isMini() -> Mode.MOVE
+                    e.x > width - handlePx && e.y > height - handlePx -> Mode.RESIZE
+                    e.y < headerPx -> Mode.MOVE
+                    else -> Mode.NONE
+                }
+            }
+            MotionEvent.ACTION_MOVE -> if (mode != Mode.NONE) {
+                if (!dragging && hypot(e.rawX - sx, e.rawY - sy) > slop) {
+                    dragging = true; lx = e.rawX; ly = e.rawY
+                } else if (dragging) {
+                    val dx = (e.rawX - lx).toInt()
+                    val dy = (e.rawY - ly).toInt()
+                    if (mode == Mode.MOVE) onMove(dx, dy) else onResize(dx, dy)
+                    lx = e.rawX; ly = e.rawY
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (dragging) {
+                dragging = false; onEnd()
+            }
+        }
+        return dragging
+    }
+
+    override fun onInterceptTouchEvent(e: MotionEvent): Boolean = track(e)
+    override fun onTouchEvent(e: MotionEvent): Boolean { track(e); return mode != Mode.NONE }
+}
+
+object PopupController {
+    private val main = Handler(Looper.getMainLooper())
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val items = mutableStateOf<List<SummaryEntity>>(emptyList())
+    private val widthDp = mutableIntStateOf(320)
+    private val heightDp = mutableIntStateOf(360)
+    private val mini = mutableStateOf(false)
+
+    private const val MIN_W = 240
+    private const val MAX_W = 480
+    private const val MIN_H = 160
+    private const val MAX_H = 520
+
+    /** ความกว้างตามตัวเลือก เล็ก/กลาง/ใหญ่ (ใช้เมื่อผู้ใช้ยังไม่ได้ลากปรับขนาดเอง) */
+    fun presetWidthDp(size: Int) = when (size) { 0 -> 280; 2 -> 360; else -> 320 }
+
+    private var root: DragFrame? = null
+    private var owner: OverlayOwner? = null
+    private var vis: MutableTransitionState<Boolean>? = null
+    private var wm: WindowManager? = null
+
+    fun openIntent(ctx: Context, route: String = "history"): Intent =
+        Intent(ctx, MainActivity::class.java)
+            .putExtra("route", route)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+
+    suspend fun showIfNeeded(ctx: Context, force: Boolean = false) {
+        val app = ctx.applicationContext
+        val s = Prefs(app).current()
+        if (!force && (!s.monitoring || !s.popupEnabled)) return
+        var list = AppDb.get(app).dao().popupItems()
+        if (s.onlyImportant) list = list.filter { it.importance >= 1 || it.pinned }
+        if (list.isEmpty() && !force) return
+        if (Settings.canDrawOverlays(app)) {
+            withContext(Dispatchers.Main) { show(app, list, s) }
+        } else if (list.isNotEmpty()) {
+            // ทางเลือกทดแทนเมื่อไม่ได้รับสิทธิ์แสดงทับแอปอื่น: แจ้งเตือนสรุป
+            postNotification(app, list, s.showOnLock)
+        }
+    }
+
+    suspend fun notifyOnLock(ctx: Context) {
+        val app = ctx.applicationContext
+        val s = Prefs(app).current()
+        if (!s.popupEnabled) return
+        var list = AppDb.get(app).dao().popupItems()
+        if (s.onlyImportant) list = list.filter { it.importance >= 1 || it.pinned }
+        if (list.isNotEmpty()) postNotification(app, list, true)
+    }
+
+    fun postNotification(app: Context, list: List<SummaryEntity>, publicOnLock: Boolean) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) return
+        val pi = PendingIntent.getActivity(
+            app, 0, openIntent(app), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val count = list.sumOf { it.messageCount }
+        val pub = NotificationCompat.Builder(app, App.CHANNEL_SUMMARY)
+            .setSmallIcon(R.drawable.ic_stat)
+            .setContentTitle("AI Smart Summary")
+            .setContentText("มีสรุปใหม่ ${list.size} รายการ")
+            .build()
+        val n = NotificationCompat.Builder(app, App.CHANNEL_SUMMARY)
+            .setSmallIcon(R.drawable.ic_stat)
+            .setContentTitle("สรุป $count ข้อความ")
+            .setContentText(list.first().text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(list.joinToString("\n") { "• ${it.appLabel}: ${it.text}" }))
+            .setContentIntent(pi)
+            .setAutoCancel(true)
+            .setVisibility(if (publicOnLock) NotificationCompat.VISIBILITY_PUBLIC else NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(if (publicOnLock) null else pub)
+            .build()
+        NotificationManagerCompat.from(app).notify(1001, n)
+    }
+
+    @MainThread
+    private fun show(app: Context, list: List<SummaryEntity>, s: AppSettings) {
+        items.value = list
+        if (root != null) {
+            vis?.targetState = true
+            return
+        }
+        try {
+            val dm = app.resources.displayMetrics
+            val density = dm.density
+            val manager = app.getSystemService(WindowManager::class.java)
+            wm = manager
+            val o = OverlayOwner()
+            owner = o
+
+            // ขนาดและรูปแบบที่จำไว้ (จำกัดไม่ให้เกินหน้าจอ เช่น หลังหมุนจอ/เปลี่ยนเครื่อง)
+            val maxW = minOf(MAX_W, (dm.widthPixels / density).toInt() - 16).coerceAtLeast(MIN_W)
+            widthDp.intValue = (if (s.popupWidth > 0) s.popupWidth else presetWidthDp(s.popupSize)).coerceIn(MIN_W, maxW)
+            heightDp.intValue = s.popupHeight.coerceIn(MIN_H, MAX_H)
+            mini.value = s.popupMini
+
+            val params = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                val halfSpace = ((dm.widthPixels - widthDp.intValue * density) / 2f).toInt().coerceAtLeast(0)
+                x = s.popupX.coerceIn(-halfSpace, halfSpace)
+                y = s.popupY.coerceIn(0, (dm.heightPixels - (72 * density).toInt()).coerceAtLeast(0))
+                title = "AISummaryPopup"
+            }
+            val tv = MutableTransitionState(false).apply { targetState = true }
+            vis = tv
+
+            lateinit var frame: DragFrame
+            fun relayout() { runCatching { manager.updateViewLayout(frame, params) } }
+            frame = DragFrame(
+                app, (64 * density).toInt(), (44 * density).toInt(),
+                isMini = { mini.value },
+                onMove = { dx, dy ->
+                    val halfSpace = ((dm.widthPixels - frame.width) / 2).coerceAtLeast(0)
+                    params.x = (params.x + dx).coerceIn(-halfSpace, halfSpace)
+                    params.y = (params.y + dy).coerceIn(0, (dm.heightPixels - (56 * density).toInt()).coerceAtLeast(0))
+                    relayout()
+                },
+                onResize = { dx, dy ->
+                    val oldW = widthDp.intValue
+                    val newW = (oldW + dx / density).toInt().coerceIn(MIN_W, maxW)
+                    val newH = (heightDp.intValue + dy / density).toInt().coerceIn(MIN_H, MAX_H)
+                    if (newW != oldW) {
+                        widthDp.intValue = newW
+                        // หน้าต่างจัดกลางแนวนอน: ชดเชยเพื่อให้ขอบซ้ายอยู่ที่เดิม (ขอบขวาตามนิ้ว)
+                        params.x += ((newW - oldW) * density / 2f).toInt()
+                        relayout()
+                    }
+                    heightDp.intValue = newH
+                },
+                onEnd = {
+                    val x = params.x; val y = params.y; val w = widthDp.intValue; val h = heightDp.intValue
+                    scope.launch {
+                        Prefs(app).edit {
+                            it[K.popupX] = x; it[K.popupY] = y; it[K.popupWidth] = w; it[K.popupHeight] = h
+                        }
+                    }
+                }
+            )
+            val cv = ComposeView(app).apply {
+                setContent {
+                    AppTheme {
+                        PopupContent(
+                            items = items.value,
+                            widthDp = widthDp.intValue,
+                            heightDp = heightDp.intValue,
+                            mini = mini.value,
+                            vis = tv,
+                            onClose = { closeAndMarkSeen() },
+                            onOpen = {
+                                app.startActivity(openIntent(app))
+                                closeAndMarkSeen()
+                            },
+                            onPin = { id -> pin(id) },
+                            onToggleMini = {
+                                val next = !mini.value
+                                mini.value = next
+                                scope.launch { Prefs(app).set(K.popupMini, next) }
+                            },
+                            onRemoved = { remove() }
+                        )
+                    }
+                }
+            }
+            frame.addView(cv)
+            frame.setViewTreeLifecycleOwner(o)
+            frame.setViewTreeSavedStateRegistryOwner(o)
+            root = frame
+            manager.addView(frame, params)
+        } catch (e: Exception) {
+            remove()
+        }
+    }
+
+    private fun closeAndMarkSeen() {
+        val ids = items.value.map { it.id }
+        val app = root?.context?.applicationContext
+        if (app != null && ids.isNotEmpty()) {
+            scope.launch { AppDb.get(app).dao().markSeen(ids) }
+        }
+        vis?.targetState = false
+    }
+
+    private fun pin(id: Long) {
+        val app = root?.context?.applicationContext ?: return
+        scope.launch {
+            AppDb.get(app).dao().togglePin(id)
+            val fresh = items.value.map { if (it.id == id) it.copy(pinned = !it.pinned) else it }
+            withContext(Dispatchers.Main) { items.value = fresh }
+        }
+    }
+
+    @MainThread
+    private fun remove() {
+        root?.let { r -> runCatching { wm?.removeView(r) } }
+        owner?.destroy()
+        root = null; owner = null; vis = null
+    }
+
+    /** หยุดทันที: ปิด Popup โดยไม่รอแอนิเมชัน */
+    fun dismissNow() {
+        main.post { remove() }
+    }
+}

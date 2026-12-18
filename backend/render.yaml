@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: ai-smart-summary-backend
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: APP_TOKEN
+        sync: false
+      - key: MODEL
+        value: claude-haiku-5-5
