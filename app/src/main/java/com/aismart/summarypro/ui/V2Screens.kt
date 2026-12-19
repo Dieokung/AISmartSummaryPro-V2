@@ -64,7 +64,7 @@ fun HomeScreen(vm: MainViewModel, go: (String) -> Unit) {
     val pendingRem by vm.pendingReminders.collectAsState()
     val cur = s
 
-    Page(greeting(), "ผู้ช่วยสรุปข้อความอัจฉริยะ") {
+    Page(greeting(), "ผู้ช่วยสรุปข้อความอัจฉริยะ", trailing = { com.aismart.summarypro.theme.ProfileAvatar(onClick = { go("studio") }) }) {
         if (cur == null) {
             item { Skeleton(Modifier.fillMaxWidth().height(32.dp)) }
             item { Skeleton(Modifier.fillMaxWidth().height(90.dp), RoundedCornerShape(20.dp)) }

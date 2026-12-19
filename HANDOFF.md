@@ -1,6 +1,8 @@
 # HANDOFF สำหรับ AI/ผู้ช่วยที่รับช่วงต่อ
 
-โปรเจกต์นี้ (V1 + V2 ครึ่งแรก) เขียนโดยไม่มี Android SDK ในมือ **จึงไม่เคยถูกคอมไพล์** งานของคุณคือ
+> **V2.7 ครบหัวข้อ 1–7 แล้ว (ครึ่งหลังเพิ่งเขียน) — ยังไม่เคย compile** ดูหัวข้อ "V2.7 ครึ่งแรก" และ "V2.7 ครึ่งหลัง" ท้ายไฟล์
+
+โปรเจกต์นี้ (V2.6 = V1 + V2 ครบ A–G) เขียนโดยไม่มี Android SDK ในมือ **จึงไม่เคยถูกคอมไพล์** งานของคุณคือ
 
 1. สร้าง GitHub repo (private) แล้ว push ทั้งโฟลเดอร์นี้ขึ้น branch `main`
 2. รัน workflow **Build APK** (แท็บ Actions) อ่าน log
@@ -31,3 +33,39 @@
 - `PopupController.kt`: `DragFrame` ใหม่ (MOVE/RESIZE) ต้องทดสอบบนเครื่องจริง; `ui/PopupUi.kt` ใช้ `AnimatedContent`/`togetherWith`, `detectHorizontalDragGestures`
 - `MainViewModel.kt`: `combine(...).debounce` ต้องมี `@OptIn(FlowPreview)` (ใส่แล้ว)
 - เครื่องมือตรวจ: `backend/test/mock-test.js`, `tools/check_sql.py`, `tools/check_kotlin_static.py`
+
+
+## V2.7 ครึ่งแรก (หัวข้อ 1–4: รูปภาพ / ปรับแต่ง UI / Animation / Studio) — จุดที่ควรเช็กตอน compile
+ไฟล์ใหม่ใน `theme/`: `ThemeModel.kt` (ThemeConfig, JSON, ThemeRuntime, StudioState undo/redo), `ImageStore.kt`
+(นำเข้ารูป/แคช/blur/sharpen/ColorMatrix), `ThemedUi.kt` (drawAdjusted, slotBg, glassBackdrop, ThemedBackground, ProfileAvatar),
+`Motion.kt` (Animation engine, PageFx, Parallax) และ `ui/StudioScreen.kt` (Customization Studio)
+
+แก้ของเดิม: `ui/Theme.kt` (สีเป็น getter อ่านจากธีม ชื่อเดิมคงไว้), `ui/Components.kt` (GlassCard/PButton/Skeleton/Page),
+`MainActivity.kt` (พื้นหลังธีม, transition จาก Motion, route `studio`, `page()` helper), `PopupUi.kt`, `PopupController.kt`, `App.kt`, `Screens.kt` (เมนู), `V2Screens.kt` (avatar)
+
+ความเสี่ยงที่ต้องดูตอน compile:
+- `AnimatedContentScope.transition.animateDp` ใน `PageFx`, `Modifier.blur`
+- `Icons.AutoMirrored.Outlined.Undo/Redo` ต้องใช้ material-icons-extended รุ่นใน BOM 2024.06
+- `Typography(...)` / `lightColorScheme(surfaceContainer...)` ต้องเป็น Material3 1.2+
+- ยังไม่ทำ: Shared Element Transition (ต้องใช้ Compose 1.7+), animateItem ของ LazyColumn, ธีมหลายชุด/Export-Import (หัวข้อ 5), Notification Personalization ของการแจ้งเตือนระบบ (หัวข้อ 6), ปรับแต่งประสิทธิภาพเพิ่มเติม (หัวข้อ 7)
+- ธีมเก็บที่ `filesDir/theme/current.json`, รูปที่ `filesDir/theme_images/` (ถ้าทำหัวข้อ 5 ต้องแก้ `ImageStore.gc` ให้นับรูปของทุกธีม)
+
+
+## V2.7 ครึ่งหลัง (หัวข้อ 5–7: ธีมหลายชุด / Notification / ประสิทธิภาพ) — จุดที่ควรเช็กตอน compile
+ไฟล์ใหม่: `theme/ThemeLibrary.kt` (ไลบรารีธีม + Export/Import zip), `ui/StudioExtra.kt` (แท็บ "ธีม" และ "แจ้งเตือน"),
+`NotifRender.kt` + `res/layout/notif_collapsed.xml`, `notif_expanded.xml` (การแจ้งเตือนระบบแบบ RemoteViews)
+
+แก้ของเดิม: `ThemeModel.kt` (NotifStyle ใน ThemeConfig, ThemeRuntime ใช้ ThemeLibrary, StudioState.resetTo/rename),
+`ImageStore.kt` (แชร์งานถอดรหัสซ้ำ, ตัวจำกัด thread, onTrim, preload, renderAdjusted, gc แบบเจาะจง, โหมด RAM น้อย),
+`ThemedUi.kt` (Parallax อ่านในขั้นวาด, ThemeSwitchVeil, notifPalette), `Motion.kt` (notifEnter/Exit), `PopupUi.kt`, `PopupController.kt`
+(setAnchor, postNotification แบบ custom view + id), `StudioScreen.kt` (7 แท็บ, ส่งออก/นำเข้า), `MainActivity.kt` (veil, จำกัดความกว้าง 720dp),
+`App.kt` (onTrimMemory, power-save receiver), `Reminders.kt` (สีเน้น), `Screens.kt` (สลับธีมเร็วในเมนูเพิ่มเติม)
+
+ความเสี่ยงที่ต้องดูตอน compile/ทดสอบเครื่องจริง:
+- `Modifier.slotBg(slot, maxSide = slot.decodeSide)` ใช้ default ที่อ้าง parameter ก่อนหน้า, `Animatable<Float, *>` ใน BgImage
+- `ActivityResultContracts.CreateDocument("application/zip")` (ต้อง activity-compose 1.9 ✓)
+- RemoteViews: layout ใช้ RelativeLayout + ImageView ผูกขนาดกับ n_content — ต้องดูบนเครื่องจริง (Android 12+ ครอบหัวมาตรฐาน/จำกัดความสูง)
+- ThemeLibrary.import ใช้ Dispatchers.Main สำหรับแตะ cache; รูปทุกใบผ่าน ImageStore.import ซ้ำ (ตรวจ + ย่อ)
+- ย้ายธีมเดิม `theme/current.json` เข้าไลบรารีอัตโนมัติครั้งแรก (`theme/lib/*.json`, `index.json`)
+
+ยังไม่ได้ทำ: Shared Element Transition (ต้อง Compose 1.7+ / อัปเกรด BOM หลัง build ผ่านแล้ว), animateItem ของ LazyColumn

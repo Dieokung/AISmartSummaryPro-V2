@@ -31,6 +31,7 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.aismart.summarypro.data.*
+import com.aismart.summarypro.theme.ThemeRuntime
 import com.aismart.summarypro.ui.AppTheme
 import com.aismart.summarypro.ui.PopupContent
 import kotlinx.coroutines.*
@@ -159,7 +160,34 @@ object PopupController {
         if (list.isNotEmpty()) postNotification(app, list, true)
     }
 
-    fun postNotification(app: Context, list: List<SummaryEntity>, publicOnLock: Boolean) {
+    /**
+     * ตำแหน่งสำเร็จรูป (แนวนอน 0 ซ้าย 1 กลาง 2 ขวา / แนวตั้ง 0 บน 1 กลาง 2 ล่าง) — ความสูงจริงของ Popup เปลี่ยนตามเนื้อหา
+     * จึงคำนวณแบบประมาณ ผู้ใช้ลากปรับละเอียดเองได้เสมอ ตำแหน่งมีผลเมื่อ Popup แสดงครั้งถัดไป
+     */
+    suspend fun setAnchor(ctx: Context, h: Int, v: Int) {
+        val app = ctx.applicationContext
+        val s = Prefs(app).current()
+        val dm = app.resources.displayMetrics
+        val d = dm.density
+        val maxW = minOf(MAX_W, (dm.widthPixels / d).toInt() - 16).coerceAtLeast(MIN_W)
+        val w = (if (s.popupWidth > 0) s.popupWidth else presetWidthDp(s.popupSize)).coerceIn(MIN_W, maxW)
+        val half = ((dm.widthPixels - w * d) / 2f).toInt().coerceAtLeast(0)
+        val margin = (12 * d).toInt()
+        val x = when (h) { 0 -> -(half - margin).coerceAtLeast(0); 2 -> (half - margin).coerceAtLeast(0); else -> 0 }
+        val estH = ((s.popupHeight.coerceIn(MIN_H, MAX_H) + 150) * d).toInt()
+        val top = (48 * d).toInt()
+        val y = when (v) {
+            0 -> top
+            1 -> ((dm.heightPixels - estH) / 2).coerceAtLeast(top)
+            else -> (dm.heightPixels - estH - (96 * d).toInt()).coerceAtLeast(top)
+        }
+        Prefs(app).edit { it[K.popupX] = x; it[K.popupY] = y }
+        withContext(Dispatchers.Main) { if (root != null) remove() }
+    }
+
+    /** เรียกจาก background thread เท่านั้น (มีการเรนเดอร์รูปพื้นหลังของการแจ้งเตือน) */
+    @androidx.annotation.WorkerThread
+    fun postNotification(app: Context, list: List<SummaryEntity>, publicOnLock: Boolean, id: Int = 1001) {
         if (Build.VERSION.SDK_INT >= 33 &&
             app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return
@@ -172,17 +200,26 @@ object PopupController {
             .setContentTitle("AI Smart Summary")
             .setContentText("มีสรุปใหม่ ${list.size} รายการ")
             .build()
-        val n = NotificationCompat.Builder(app, App.CHANNEL_SUMMARY)
+        val cfg = ThemeRuntime.cfg
+        val custom = NotifRender.build(app, list, cfg)
+        val b = NotificationCompat.Builder(app, App.CHANNEL_SUMMARY)
             .setSmallIcon(R.drawable.ic_stat)
+            .setColor(NotifRender.accentInt(cfg))
             .setContentTitle("สรุป $count ข้อความ")
             .setContentText(list.first().text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(list.joinToString("\n") { "• ${it.appLabel}: ${it.text}" }))
             .setContentIntent(pi)
             .setAutoCancel(true)
             .setVisibility(if (publicOnLock) NotificationCompat.VISIBILITY_PUBLIC else NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(if (publicOnLock) null else pub)
-            .build()
-        NotificationManagerCompat.from(app).notify(1001, n)
+        if (custom != null) {
+            // หน้าตาที่ผู้ใช้ปรับเอง (เนื้อหาส่วนตัวอยู่เฉพาะเวอร์ชัน private เหมือนเดิม — หน้าล็อกยังเห็นแค่เวอร์ชันสาธารณะ)
+            b.setStyle(NotificationCompat.DecoratedCustomViewStyle())
+                .setCustomContentView(custom.first)
+                .setCustomBigContentView(custom.second)
+        } else {
+            b.setStyle(NotificationCompat.BigTextStyle().bigText(list.joinToString("\n") { "• ${it.appLabel}: ${it.text}" }))
+        }
+        NotificationManagerCompat.from(app).notify(id, b.build())
     }
 
     @MainThread
@@ -256,7 +293,7 @@ object PopupController {
             )
             val cv = ComposeView(app).apply {
                 setContent {
-                    AppTheme {
+                    AppTheme(scaleUi = false) {
                         PopupContent(
                             items = items.value,
                             widthDp = widthDp.intValue,

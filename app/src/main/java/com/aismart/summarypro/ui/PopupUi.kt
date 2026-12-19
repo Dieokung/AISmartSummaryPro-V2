@@ -36,16 +36,21 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aismart.summarypro.data.SummaryEntity
 import com.aismart.summarypro.data.parseStrings
 import kotlin.math.abs
+import com.aismart.summarypro.theme.ImageSlot
+import com.aismart.summarypro.theme.Motion
+import com.aismart.summarypro.theme.ThemeRuntime
+import com.aismart.summarypro.theme.notifPalette
+import com.aismart.summarypro.theme.slotBg
 
 fun importanceColor(i: Int) = when (i) { 2 -> Danger; 1 -> Warn; else -> Muted }
 fun importanceLabel(i: Int) = when (i) { 2 -> "ด่วน"; 1 -> "สำคัญ"; else -> "ปกติ" }
-
-private val PopupBg = Color(0xE6120E1E)
 
 /**
  * Smart Popup 2.0
@@ -70,38 +75,58 @@ fun PopupContent(
     LaunchedEffect(vis.currentState, vis.targetState) {
         if (!vis.targetState && !vis.currentState) onRemoved()
     }
-    AnimatedVisibility(
-        visibleState = vis,
-        enter = fadeIn(tween(200)) + scaleIn(tween(220), initialScale = 0.92f) + slideInVertically(tween(220)) { -it / 8 },
-        exit = fadeOut(tween(160)) + scaleOut(tween(160), targetScale = 0.95f)
-    ) {
-        AnimatedContent(
-            targetState = mini,
-            transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
-            label = "popupMode"
-        ) { isMini ->
-            if (isMini) MiniPill(items, onToggleMini)
-            else FullPopup(items, widthDp, heightDp, vis.targetState, onClose, onOpen, onPin, onToggleMini)
+    // ขนาดตัวอักษรของ Popup ปรับแยกจากทั้งแอปได้ (V2.7 หัวข้อ 6)
+    val base = LocalDensity.current
+    val dens = Density(base.density, base.fontScale * ThemeRuntime.cfg.notif.textScale)
+    val style = ThemeRuntime.cfg.notif.anim
+    CompositionLocalProvider(LocalDensity provides dens) {
+        AnimatedVisibility(
+            visibleState = vis,
+            enter = Motion.notifEnter(style),
+            exit = Motion.notifExit(style)
+        ) {
+            AnimatedContent(
+                targetState = mini,
+                transitionSpec = { fadeIn(Motion.tween<Float>(180)) togetherWith fadeOut(Motion.tween<Float>(120)) },
+                label = "popupMode"
+            ) { isMini ->
+                if (isMini) MiniPill(items, onToggleMini)
+                else FullPopup(items, widthDp, heightDp, vis.targetState, onClose, onOpen, onPin, onToggleMini)
+            }
         }
+    }
+}
+
+/** ไอคอนหัว Popup: ไอคอน AI / รูปโปรไฟล์ / ภาพไอคอน UI ตามที่ผู้ใช้เลือก (ถ้าเลือกรูปแต่ยังไม่ได้ใส่รูป ใช้ไอคอน AI) */
+@Composable
+private fun PopupIcon(box: Dp, glyph: Dp, desc: String?) {
+    val pal = notifPalette()
+    val cfg = ThemeRuntime.cfg
+    val slot = when (cfg.notif.iconStyle) { 1 -> ImageSlot.PROFILE; 2 -> ImageSlot.ICON_DECOR; else -> null }
+    val withImage = slot?.takeIf { cfg.images.containsKey(it.key) }
+    Box(
+        Modifier.size(box).clip(CircleShape).background(Brush.linearGradient(listOf(pal.accent, pal.accent2)))
+            .then(if (withImage != null) Modifier.slotBg(withImage, 160) else Modifier),
+        contentAlignment = Alignment.Center
+    ) {
+        if (withImage == null) Icon(Icons.Outlined.AutoAwesome, desc, tint = Color.White, modifier = Modifier.size(glyph))
     }
 }
 
 @Composable
 private fun MiniPill(items: List<SummaryEntity>, onExpand: () -> Unit) {
+    val pal = notifPalette()
     val shape = RoundedCornerShape(50)
     val count = items.sumOf { it.messageCount }
     val top = items.maxOfOrNull { it.importance } ?: 0
     Row(
-        Modifier.clip(shape).background(PopupBg).border(1.dp, Purple.copy(alpha = 0.45f), shape)
+        Modifier.clip(shape).background(pal.bg).border(1.dp, pal.accent.copy(alpha = 0.55f), shape)
             .clickable(onClick = onExpand).padding(start = 8.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            Modifier.size(28.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Purple, Blue))),
-            contentAlignment = Alignment.Center
-        ) { Icon(Icons.Outlined.AutoAwesome, "ขยาย Popup", tint = Color.White, modifier = Modifier.size(16.dp)) }
+        PopupIcon(28.dp, 16.dp, "ขยาย Popup")
         Spacer(Modifier.width(8.dp))
-        Text(if (count == 0) "AI" else "$count", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = TextMain)
+        Text(if (count == 0) "AI" else "$count", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = pal.text)
         if (top >= 1) {
             Spacer(Modifier.width(6.dp))
             Box(Modifier.size(8.dp).clip(CircleShape).background(importanceColor(top)))
@@ -120,6 +145,7 @@ private fun FullPopup(
     onPin: (Long) -> Unit,
     onToggleMini: () -> Unit
 ) {
+    val pal = notifPalette()
     val ctx = LocalContext.current
     val clipboard = LocalClipboardManager.current
     fun copy(text: String, what: String) {
@@ -140,38 +166,37 @@ private fun FullPopup(
     LaunchedEffect(visible) { if (visible) { gone = false; dragX = 0f } }
     val shown by animateFloatAsState(
         targetValue = if (dragging || gone) dragX else 0f,
-        animationSpec = if (dragging) snap() else tween(180),
+        animationSpec = if (dragging) snap() else Motion.tween<Float>(180),
         label = "swipe"
     )
 
-    val shape = RoundedCornerShape(22.dp)
+    val nst = ThemeRuntime.cfg.notif
+    val shape = RoundedCornerShape(nst.radius.dp)
     Column(
         Modifier.width(widthDp.dp)
             .clip(shape)
-            .background(PopupBg)
+            .background(pal.bg)
+            .slotBg(com.aismart.summarypro.theme.ImageSlot.POPUP_BG, 640)
             .background(Brush.verticalGradient(listOf(Color(0x1AFFFFFF), Color(0x05FFFFFF))))
-            .border(1.dp, Purple.copy(alpha = 0.45f), shape)
+            .then(if (nst.borderWidth > 0f) Modifier.border(nst.borderWidth.dp, pal.accent.copy(alpha = 0.45f), shape) else Modifier)
             .padding(14.dp)
     ) {
         // ---- ส่วนหัว (ลากเพื่อย้าย) ----
         Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(32.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Purple, Blue))),
-                contentAlignment = Alignment.Center
-            ) { Icon(Icons.Outlined.AutoAwesome, null, tint = Color.White, modifier = Modifier.size(18.dp)) }
+            PopupIcon(32.dp, 18.dp, null)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text("AI Smart Summary", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = TextMain)
+                Text("AI Smart Summary", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = pal.text)
                 Text(
                     if (items.isEmpty()) "ยังไม่มีสรุปใหม่" else "${items.sumOf { it.messageCount }} ข้อความ • ${items.size} สรุป",
-                    fontSize = 11.sp, color = Muted
+                    fontSize = 11.sp, color = pal.muted
                 )
             }
             IconButton(onClick = onToggleMini, Modifier.size(36.dp)) {
-                Icon(Icons.Outlined.Minimize, "ย่อเป็น Mini Popup", tint = TextMain)
+                Icon(Icons.Outlined.Minimize, "ย่อเป็น Mini Popup", tint = pal.text)
             }
             IconButton(onClick = onClose, Modifier.size(36.dp)) {
-                Icon(Icons.Outlined.Close, "ปิด", tint = TextMain)
+                Icon(Icons.Outlined.Close, "ปิด", tint = pal.text)
             }
         }
 
@@ -201,13 +226,13 @@ private fun FullPopup(
             Spacer(Modifier.height(8.dp))
             Column(Modifier.heightIn(max = heightDp.dp).verticalScroll(rememberScrollState())) {
                 if (items.isEmpty()) {
-                    Text("เมื่อมีข้อความใหม่จากแอปที่เลือก สรุปจะแสดงที่นี่", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 6.dp))
+                    Text("เมื่อมีข้อความใหม่จากแอปที่เลือก สรุปจะแสดงที่นี่", color = pal.muted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 6.dp))
                 }
                 val sorted = items.sortedWith(compareByDescending<SummaryEntity> { it.pinned }.thenByDescending { it.importance })
                 sorted.groupBy { it.appLabel }.forEach { (app, list) ->
                     Row(Modifier.padding(top = 6.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(app, fontSize = 12.sp, color = Purple, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                        Text("${list.sumOf { it.messageCount }} ข้อความ", fontSize = 11.sp, color = Muted)
+                        Text(app, fontSize = 12.sp, color = pal.accent, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        Text("${list.sumOf { it.messageCount }} ข้อความ", fontSize = 11.sp, color = pal.muted)
                     }
                     list.forEach { it ->
                         val open = expandedId == it.id
@@ -221,35 +246,35 @@ private fun FullPopup(
                                 Box(Modifier.padding(top = 6.dp).size(7.dp).clip(CircleShape).background(importanceColor(it.importance)))
                                 Spacer(Modifier.width(8.dp))
                                 Text(
-                                    it.text, fontSize = 13.sp, color = TextMain, modifier = Modifier.weight(1f),
+                                    it.text, fontSize = 13.sp, color = pal.text, modifier = Modifier.weight(1f),
                                     maxLines = if (open) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis
                                 )
                                 IconButton(onClick = { copy(it.text, "ข้อความ") }, Modifier.size(30.dp)) {
-                                    Icon(Icons.Outlined.ContentCopy, "คัดลอกข้อความ", tint = Muted, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Outlined.ContentCopy, "คัดลอกข้อความ", tint = pal.muted, modifier = Modifier.size(16.dp))
                                 }
                                 IconButton(onClick = { onPin(it.id) }, Modifier.size(30.dp)) {
                                     Icon(
                                         if (it.pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin, "ปักหมุด",
-                                        tint = if (it.pinned) Purple else Muted, modifier = Modifier.size(16.dp)
+                                        tint = if (it.pinned) pal.accent else pal.muted, modifier = Modifier.size(16.dp)
                                     )
                                 }
                             }
                             AnimatedVisibility(open) {
                                 Column(Modifier.padding(start = 15.dp, top = 4.dp)) {
                                     if (replies.isEmpty()) {
-                                        Text("ไม่มีคำตอบที่ AI แนะนำ (ปิดไว้ในตั้งค่า AI)", color = Muted, fontSize = 11.sp)
+                                        Text("ไม่มีคำตอบที่ AI แนะนำ (ปิดไว้ในตั้งค่า AI)", color = pal.muted, fontSize = 11.sp)
                                     } else {
-                                        Text("คำตอบที่ AI แนะนำ (แตะเพื่อคัดลอก)", color = Muted, fontSize = 11.sp)
+                                        Text("คำตอบที่ AI แนะนำ (แตะเพื่อคัดลอก)", color = pal.muted, fontSize = 11.sp)
                                         replies.forEach { r ->
                                             Row(
                                                 Modifier.padding(top = 4.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp))
-                                                    .background(Purple.copy(alpha = 0.16f))
+                                                    .background(pal.accent.copy(alpha = 0.16f))
                                                     .clickable { copy(r, "คำตอบ AI") }
                                                     .padding(horizontal = 10.dp, vertical = 6.dp),
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                Text(r, fontSize = 12.sp, color = TextMain, modifier = Modifier.weight(1f))
-                                                Icon(Icons.Outlined.ContentCopy, null, tint = Purple, modifier = Modifier.size(14.dp))
+                                                Text(r, fontSize = 12.sp, color = pal.text, modifier = Modifier.weight(1f))
+                                                Icon(Icons.Outlined.ContentCopy, null, tint = pal.accent, modifier = Modifier.size(14.dp))
                                             }
                                         }
                                     }
@@ -262,9 +287,9 @@ private fun FullPopup(
             Spacer(Modifier.height(10.dp))
             // ปุ่มล่าง + มุมจับปรับขนาด (ขนาดตรงกับโซนที่ DragFrame ตรวจจับ)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                PButton("ดูรายละเอียด", onOpen, Modifier.weight(1f), icon = Icons.Outlined.OpenInNew)
+                PButton("ดูรายละเอียด", onOpen, Modifier.weight(1f), icon = Icons.Outlined.OpenInNew, accent = pal.accent)
                 Box(Modifier.size(40.dp), contentAlignment = Alignment.BottomEnd) {
-                    Icon(Icons.Outlined.OpenInFull, "ลากเพื่อปรับขนาด", tint = Muted, modifier = Modifier.size(16.dp).rotate(90f))
+                    Icon(Icons.Outlined.OpenInFull, "ลากเพื่อปรับขนาด", tint = pal.muted, modifier = Modifier.size(16.dp).rotate(90f))
                 }
             }
         }

@@ -24,6 +24,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.draw.shadow
+import com.aismart.summarypro.theme.*
 
 @Composable
 fun GlassCard(
@@ -31,13 +33,18 @@ fun GlassCard(
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val shape = RoundedCornerShape(20.dp)
+    val cfg = ThemeRuntime.cfg
+    val shape = RoundedCornerShape(cfg.cardRadius.dp)
+    val tint = Surface1.copy(alpha = cfg.cardAlpha * (if (cfg.glass) 0.55f else 1f))
     Column(
         modifier
+            .then(if (cfg.shadow > 0) Modifier.shadow(cfg.shadow.dp, shape, clip = false) else Modifier)
             .clip(shape)
-            .background(Surface1)
+            .glassBackdrop()
+            .background(tint)
+            .slotBg(ImageSlot.CARD_BG)
             .background(Brush.verticalGradient(listOf(Color(0x14FFFFFF), Color(0x06FFFFFF))))
-            .border(1.dp, OutlineC, shape)
+            .then(if (cfg.borderWidth > 0f) Modifier.border(cfg.borderWidth.dp, OutlineC, shape) else Modifier)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(16.dp),
         content = content
@@ -46,11 +53,15 @@ fun GlassCard(
 
 @Composable
 fun Skeleton(modifier: Modifier, shape: Shape = RoundedCornerShape(12.dp)) {
-    val t = rememberInfiniteTransition(label = "sk")
-    val a by t.animateFloat(
-        initialValue = 0.35f, targetValue = 0.75f,
-        animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "a"
-    )
+    // ปิด Animation = ไม่สร้าง infinite transition เลย (ไม่กินแบตเตอรี่)
+    val a = if (Motion.enabled) {
+        val t = rememberInfiniteTransition(label = "sk")
+        val pulse by t.animateFloat(
+            initialValue = 0.35f, targetValue = 0.75f,
+            animationSpec = infiniteRepeatable(tween(Motion.ms(900)), RepeatMode.Reverse), label = "a"
+        )
+        pulse
+    } else 0.55f
     Box(modifier.clip(shape).background(SurfaceHi.copy(alpha = a)))
 }
 
@@ -62,13 +73,17 @@ fun PButton(
     icon: ImageVector? = null,
     filled: Boolean = true,
     danger: Boolean = false,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    accent: Color? = null
 ) {
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
-    val sc by animateFloatAsState(if (pressed) 0.96f else 1f, tween(90), label = "press")
-    val tint = if (danger) Danger else Purple
+    val sc by animateFloatAsState(if (pressed && Motion.pressEnabled) 0.94f else 1f, Motion.pressSpec(), label = "press")
+    val tint = if (danger) Danger else (accent ?: Purple)
+    val bs = RoundedCornerShape(ThemeRuntime.cfg.buttonRadius.dp)
+    val hasImg = filled && ThemeRuntime.cfg.images.containsKey(ImageSlot.BUTTON_DECOR.key)
     val m = modifier.graphicsLayer { scaleX = sc; scaleY = sc }
+        .then(if (hasImg) Modifier.clip(bs).slotBg(ImageSlot.BUTTON_DECOR, 480) else Modifier)
     val body: @Composable RowScope.() -> Unit = {
         if (icon != null) {
             Icon(icon, null, Modifier.size(18.dp))
@@ -79,14 +94,17 @@ fun PButton(
     if (filled) {
         Button(
             onClick = onClick, modifier = m, enabled = enabled,
-            shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = tint, contentColor = Color.White),
+            shape = bs,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = if (hasImg) Color.Transparent else tint, contentColor = Color.White,
+                disabledContainerColor = tint.copy(alpha = 0.3f)
+            ),
             interactionSource = src, content = body
         )
     } else {
         OutlinedButton(
             onClick = onClick, modifier = m, enabled = enabled,
-            shape = RoundedCornerShape(14.dp),
+            shape = bs,
             colors = ButtonDefaults.outlinedButtonColors(contentColor = tint),
             border = BorderStroke(1.dp, tint.copy(alpha = 0.5f)),
             interactionSource = src, content = body
@@ -142,15 +160,19 @@ fun SliderRow(title: String, value: Int, range: IntRange, unit: String, onCommit
 }
 
 @Composable
-fun PageHeader(title: String, subtitle: String? = null, onBack: (() -> Unit)? = null) {
+fun PageHeader(
+    title: String, subtitle: String? = null, onBack: (() -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null
+) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (onBack != null) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "กลับ") }
         }
-        Column {
+        Column(Modifier.weight(1f)) {
             Text(title, fontSize = 24.sp, fontWeight = FontWeight.Bold)
             if (subtitle != null) Text(subtitle, color = Muted, fontSize = 13.sp)
         }
+        if (trailing != null) { Spacer(Modifier.width(8.dp)); trailing() }
     }
 }
 
@@ -159,6 +181,7 @@ fun Page(
     title: String,
     subtitle: String? = null,
     onBack: (() -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
     content: LazyListScope.() -> Unit
 ) {
     LazyColumn(
@@ -166,7 +189,7 @@ fun Page(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item { PageHeader(title, subtitle, onBack) }
+        item { PageHeader(title, subtitle, onBack, trailing) }
         content()
     }
 }

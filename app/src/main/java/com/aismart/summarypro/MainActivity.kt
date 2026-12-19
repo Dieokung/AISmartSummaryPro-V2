@@ -28,6 +28,16 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.aismart.summarypro.ui.*
+import com.aismart.summarypro.theme.*
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.navigation.NavGraphBuilder
 
 private data class NavTab(val route: String, val label: String, val icon: ImageVector)
 
@@ -57,6 +67,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        ThemeRuntime.refreshSystem(this)
+        ThemeRuntime.markResumed()
         vm.refreshPermissions()
         vm.refreshDay()
         vm.checkAi(force = false)
@@ -91,11 +103,23 @@ private fun Root(vm: MainViewModel, pendingRoute: MutableState<String?>) {
         pendingRoute.value?.let { go(it); pendingRoute.value = null }
     }
 
+    val bgSlot = when (route) {
+        "home", "analytics", "briefing" -> ImageSlot.DASHBOARD_BG
+        "more", "settings", "popup", "privacy", "ai", "notif", "studio" -> ImageSlot.SETTINGS_BG
+        else -> ImageSlot.MAIN_BG
+    }
+    val parallax = remember { ParallaxConnection() }
+    LaunchedEffect(route) { ThemeRuntime.parallaxY = 0f }
+
+    CompositionLocalProvider(LocalBgSlot provides bgSlot) {
+    Box(Modifier.fillMaxSize()) {
+    ThemedBackground(bgSlot)
     Scaffold(
-        containerColor = Bg,
+        containerColor = Color.Transparent,
+        contentColor = TextMain,
         bottomBar = {
             if (route == null || tabs.any { it.route == route }) {
-                NavigationBar(containerColor = Surface1) {
+                NavigationBar(containerColor = Surface1.copy(alpha = 0.94f)) {
                     tabs.forEach { t ->
                         NavigationBarItem(
                             selected = route == t.route,
@@ -114,26 +138,45 @@ private fun Root(vm: MainViewModel, pendingRoute: MutableState<String?>) {
         }
     ) { pad ->
         NavHost(
-            nav, startDestination = "home", modifier = Modifier.padding(pad),
-            enterTransition = { fadeIn(tween(220)) + slideInHorizontally(tween(240)) { it / 12 } },
-            exitTransition = { fadeOut(tween(160)) },
-            popEnterTransition = { fadeIn(tween(220)) + slideInHorizontally(tween(240)) { -it / 12 } },
-            popExitTransition = { fadeOut(tween(160)) + slideOutHorizontally(tween(200)) { it / 12 } }
+            nav, startDestination = "home",
+            modifier = Modifier.padding(pad).nestedScroll(parallax),
+            enterTransition = { Motion.enter() },
+            exitTransition = { Motion.exit() },
+            popEnterTransition = { Motion.popEnter() },
+            popExitTransition = { Motion.popExit() }
         ) {
-            composable("home") { HomeScreen(vm, ::go) }
-            composable("inbox") { InboxScreen(vm) { go("search") } }
-            composable("assistant") { ChatScreen(vm, ::go) }
-            composable("reminders") { ReminderScreen(vm) }
-            composable("briefing") { BriefingScreen(vm) { nav.popBackStack() } }
-            composable("analytics") { AnalyticsScreen(vm) { nav.popBackStack() } }
-            composable("search") { SearchScreen(vm, { nav.popBackStack() }, ::go) }
-            composable("history") { HistoryScreen(vm) { nav.popBackStack() } }
-            composable("notif") { NotifScreen(vm) { nav.popBackStack() } }
-            composable("ai") { AiConfigScreen(vm) { nav.popBackStack() } }
-            composable("more") { MoreScreen(::go) }
-            composable("popup") { PopupCustomScreen(vm) { nav.popBackStack() } }
-            composable("settings") { GeneralSettingsScreen(vm) { nav.popBackStack() } }
-            composable("privacy") { PrivacyScreen(vm) { nav.popBackStack() } }
+            page("home") { HomeScreen(vm, ::go) }
+            page("inbox") { InboxScreen(vm) { go("search") } }
+            page("assistant") { ChatScreen(vm, ::go) }
+            page("reminders") { ReminderScreen(vm) }
+            page("briefing") { BriefingScreen(vm) { nav.popBackStack() } }
+            page("analytics") { AnalyticsScreen(vm) { nav.popBackStack() } }
+            page("search") { SearchScreen(vm, { nav.popBackStack() }, ::go) }
+            page("history") { HistoryScreen(vm) { nav.popBackStack() } }
+            page("notif") { NotifScreen(vm) { nav.popBackStack() } }
+            page("ai") { AiConfigScreen(vm) { nav.popBackStack() } }
+            page("more") { MoreScreen(::go) }
+            page("popup") { PopupCustomScreen(vm, ::go) { nav.popBackStack() } }
+            page("settings") { GeneralSettingsScreen(vm) { nav.popBackStack() } }
+            page("studio") { StudioScreen(vm) { nav.popBackStack() } }
+            page("privacy") { PrivacyScreen(vm) { nav.popBackStack() } }
+        }
+    }
+    ThemeSwitchVeil()
+    }
+    }
+}
+
+/**
+ * หน้าจอกว้าง (แท็บเล็ต/จอพับ/แนวนอน): จำกัดความกว้างเนื้อหาไม่เกิน 720dp และจัดกลาง
+ * ไม่ต้องแก้ทีละหน้า — จอโทรศัพท์ปกติไม่ได้รับผลกระทบ
+ */
+private fun NavGraphBuilder.page(route: String, content: @Composable () -> Unit) {
+    composable(route) {
+        PageFx {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                Box(Modifier.fillMaxHeight().widthIn(max = 720.dp)) { content() }
+            }
         }
     }
 }

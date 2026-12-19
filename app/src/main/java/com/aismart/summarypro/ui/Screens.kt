@@ -1,6 +1,9 @@
 package com.aismart.summarypro.ui
 
 import android.content.Context
+import com.aismart.summarypro.theme.slotBg
+import com.aismart.summarypro.theme.ThemeLibrary
+import com.aismart.summarypro.theme.ThemeRuntime
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -292,7 +295,7 @@ fun AiConfigScreen(vm: MainViewModel, back: () -> Unit) {
 
 // ---------- 5. Popup Customization ----------
 @Composable
-fun PopupCustomScreen(vm: MainViewModel, back: () -> Unit) {
+fun PopupCustomScreen(vm: MainViewModel, go: (String) -> Unit, back: () -> Unit) {
     val c = LocalContext.current
     val s by vm.settings.collectAsState()
     val overlay by vm.overlayGranted.collectAsState()
@@ -300,6 +303,19 @@ fun PopupCustomScreen(vm: MainViewModel, back: () -> Unit) {
     Page("ปรับแต่ง Popup", "ลากส่วนหัวเพื่อย้าย • ลากมุมล่างขวาเพื่อปรับขนาด • ปัดเนื้อหาเพื่อซ่อน", onBack = back) {
         if (cur == null) { items(3) { Skeleton(Modifier.fillMaxWidth().height(80.dp), androidx.compose.foundation.shape.RoundedCornerShape(20.dp)) }; return@Page }
         if (!overlay) item { WarnCard("ยังไม่ได้อนุญาต \"แสดงทับแอปอื่น\" ตอนนี้ระบบจะส่งเป็นการแจ้งเตือนสรุปแทน", "ไปเปิดสิทธิ์") { openOverlaySettings(c) } }
+        item {
+            GlassCard(Modifier.fillMaxWidth(), onClick = { ThemeRuntime.pendingStudioTab = STUDIO_TAB_NOTIF; go("studio") }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.Palette, null, tint = Purple)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("หน้าตา Popup และการแจ้งเตือน", fontWeight = FontWeight.SemiBold)
+                        Text("รูปพื้นหลัง สี ไอคอน/โปรไฟล์ Animation ตอนแสดง พร้อม Live Preview", color = Muted, fontSize = 12.sp)
+                    }
+                    Icon(Icons.Outlined.ChevronRight, null, tint = Muted)
+                }
+            }
+        }
         item {
             GlassCard(Modifier.fillMaxWidth()) {
                 ToggleRow("แสดง Popup เมื่อเปิดหน้าจอ", "แสดงหลังปลดล็อกเครื่อง", cur.popupEnabled) { vm.put(K.popupEnabled, it) }
@@ -368,7 +384,7 @@ fun GeneralSettingsScreen(vm: MainViewModel, back: () -> Unit) {
         item {
             GlassCard(Modifier.fillMaxWidth()) {
                 Text("AI Smart Summary Pro", fontWeight = FontWeight.SemiBold)
-                Text("เวอร์ชัน 2.0.0 (V2.0: Smart Priority Inbox, Daily Briefing, Reminder, Popup 2.0, AI Assistant, Analytics, Smart Search)", color = Muted, fontSize = 12.sp)
+                Text("เวอร์ชัน 2.7.0 (V2.0: Smart Priority Inbox, Daily Briefing, Reminder, Popup 2.0, AI Assistant, Analytics, Smart Search • V2.7: ธีมและรูปภาพส่วนตัว, Customization Studio, Animation Engine, การแจ้งเตือนที่ปรับแต่งได้)", color = Muted, fontSize = 12.sp)
             }
         }
     }
@@ -457,9 +473,33 @@ fun MoreScreen(go: (String) -> Unit) {
         item { hub("ประวัติการสรุป AI", "สรุปทั้งหมด ปักหมุด/ลบ", Icons.Outlined.History) { go("history") } }
         item { hub("จัดการแอปและคิวข้อความ", "เลือกแอปที่ติดตาม ดูสถานะคิว", Icons.Outlined.Notifications) { go("notif") } }
         item { hub("ตั้งค่า AI", "Backend, การยอมรับส่งข้อมูล, Batch", Icons.Outlined.Bolt) { go("ai") } }
+        item { ThemeQuickSwitch() }
+        item { hub("Customization Studio", "ธีมหลายชุด สี รูปภาพ ฟอนต์ มุมโค้ง Animation การแจ้งเตือน พร้อมดูตัวอย่างสด", Icons.Outlined.Palette) { go("studio") } }
         item { hub("ปรับแต่ง Popup", "ขนาด ตำแหน่ง ตัวกรอง", Icons.Outlined.PictureInPicture) { go("popup") } }
         item { hub("ตั้งค่าทั่วไป", "การเก็บข้อมูล Reminder แบตเตอรี่", Icons.Outlined.Tune) { go("settings") } }
         item { hub("ความเป็นส่วนตัวและสิทธิ์", "สิทธิ์ ลบประวัติ หยุดทันที", Icons.Outlined.Shield) { go("privacy") } }
+    }
+}
+
+/** สลับธีมที่บันทึกไว้ได้ทันทีจากหน้านี้ (สร้าง/แก้/ลบธีมอยู่ใน Customization Studio) */
+@Composable
+private fun ThemeQuickSwitch() {
+    val themes = ThemeLibrary.items
+    val active = ThemeLibrary.activeId
+    if (themes.size < 2) return
+    GlassCard(Modifier.fillMaxWidth()) {
+        Text("สลับธีมของฉัน", fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(8.dp))
+        androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(themes, key = { it.id }) { t ->
+                FilterChip(
+                    selected = t.id == active,
+                    onClick = { if (t.id != active) ThemeRuntime.activate(t.id) },
+                    label = { Text(t.name, maxLines = 1) },
+                    leadingIcon = { Box(Modifier.size(14.dp).clip(CircleShape).background(Color(t.primary))) }
+                )
+            }
+        }
     }
 }
 
@@ -467,7 +507,7 @@ fun MoreScreen(go: (String) -> Unit) {
 private fun hub(title: String, sub: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
     GlassCard(Modifier.fillMaxWidth(), onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(42.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Purple.copy(.35f), Blue.copy(.35f)))), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(42.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Purple.copy(.35f), Blue.copy(.35f)))).slotBg(com.aismart.summarypro.theme.ImageSlot.ICON_DECOR, 160), contentAlignment = Alignment.Center) {
                 Icon(icon, null, tint = TextMain)
             }
             Spacer(Modifier.width(14.dp))

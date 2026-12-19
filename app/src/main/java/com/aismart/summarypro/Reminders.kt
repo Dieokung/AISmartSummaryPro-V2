@@ -81,6 +81,7 @@ class ReminderReceiver : BroadcastReceiver() {
                         .build()
                     val n = NotificationCompat.Builder(app, App.CHANNEL_REMINDER)
                         .setSmallIcon(R.drawable.ic_stat)
+                        .setColor(NotifRender.accentInt(com.aismart.summarypro.theme.ThemeRuntime.cfg))
                         .setContentTitle(r.title)
                         .setContentText(fmtDue(r.dueAt))
                         .setPriority(NotificationCompat.PRIORITY_HIGH)
