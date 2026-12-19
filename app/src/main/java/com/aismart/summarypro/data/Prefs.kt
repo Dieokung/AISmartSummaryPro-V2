@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.preferences.core.*
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
@@ -33,7 +34,14 @@ data class AppSettings(
     val popupHeight: Int = 360,          // dp ความสูงสูงสุดของรายการใน Popup
     val popupMini: Boolean = false,      // จำรูปแบบ Mini Popup
     val chatAck: Boolean = false,        // ผู้ใช้รับทราบแล้วว่า AI Assistant จะส่งประวัติแจ้งเตือนไปประมวลผล
-    val chatScopeDays: Int = 1           // ขอบเขตประวัติที่อนุญาตให้ AI Assistant ใช้ (วัน)
+    val chatScopeDays: Int = 1,          // ขอบเขตประวัติที่อนุญาตให้ AI Assistant ใช้ (วัน)
+    // ---- V2.8 Part 2: Voice Assistant ----
+    val voiceLang: String = "th-TH",     // ภาษาที่ใช้ฟังคำสั่ง: th-TH / en-US
+    val voiceRatePct: Int = 100,         // ความเร็วเสียงพูด 50–200 (%)
+    val voiceMuted: Boolean = false,     // ปิดเสียงตอบ (แสดงเป็นข้อความอย่างเดียว)
+    val voiceName: String = "",          // ชื่อเสียง TTS ที่เลือก ("" = ค่าเริ่มต้นของเครื่อง)
+    val voiceOffline: Boolean = false,   // ขอให้รู้จำเสียงบนเครื่อง (ถ้าเครื่องรองรับ)
+    val voiceAutoSend: Boolean = true    // ส่งคำสั่งอัตโนมัติเมื่อฟังจบ (ปิด = รอผู้ใช้กดส่ง)
 )
 
 object K {
@@ -60,6 +68,12 @@ object K {
     val popupMini = booleanPreferencesKey("popup_mini")
     val chatAck = booleanPreferencesKey("chat_ack")
     val chatScopeDays = intPreferencesKey("chat_scope_days")
+    val voiceLang = stringPreferencesKey("voice_lang")
+    val voiceRatePct = intPreferencesKey("voice_rate_pct")
+    val voiceMuted = booleanPreferencesKey("voice_muted")
+    val voiceName = stringPreferencesKey("voice_name")
+    val voiceOffline = booleanPreferencesKey("voice_offline")
+    val voiceAutoSend = booleanPreferencesKey("voice_auto_send")
 }
 
 class Prefs(ctx: Context) {
@@ -89,9 +103,15 @@ class Prefs(ctx: Context) {
             popupHeight = p[K.popupHeight] ?: 360,
             popupMini = p[K.popupMini] ?: false,
             chatAck = p[K.chatAck] ?: false,
-            chatScopeDays = p[K.chatScopeDays] ?: 1
+            chatScopeDays = p[K.chatScopeDays] ?: 1,
+            voiceLang = p[K.voiceLang] ?: "th-TH",
+            voiceRatePct = p[K.voiceRatePct] ?: 100,
+            voiceMuted = p[K.voiceMuted] ?: false,
+            voiceName = p[K.voiceName] ?: "",
+            voiceOffline = p[K.voiceOffline] ?: false,
+            voiceAutoSend = p[K.voiceAutoSend] ?: true
         )
-    }
+    }.distinctUntilChanged()
 
     suspend fun current(): AppSettings = flow.first()
 

@@ -1,5 +1,6 @@
 package com.aismart.summarypro.ui
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.content.Context
 import com.aismart.summarypro.theme.slotBg
 import com.aismart.summarypro.theme.ThemeLibrary
@@ -128,7 +129,7 @@ fun SummaryCard(item: SummaryEntity, onPin: (() -> Unit)?, onDelete: (() -> Unit
 // ---------- 2. History ----------
 @Composable
 fun HistoryScreen(vm: MainViewModel, back: () -> Unit) {
-    val list by vm.summaries.collectAsState()
+    val list by vm.summaries.collectAsStateWithLifecycle()
     Page("ประวัติการสรุป", "แตะการ์ดเพื่อดูรายละเอียด", onBack = back) {
         val l = list
         if (l == null) {
@@ -149,11 +150,11 @@ private val RECOMMENDED = setOf("jp.naver.line.android", "com.facebook.orca", "c
 @Composable
 fun NotifScreen(vm: MainViewModel, back: () -> Unit) {
     val c = LocalContext.current
-    val s by vm.settings.collectAsState()
-    val apps by vm.apps.collectAsState()
-    val granted by vm.listenerGranted.collectAsState()
-    val queue by vm.queue.collectAsState()
-    val failed by vm.failed.collectAsState()
+    val s by vm.settings.collectAsStateWithLifecycle()
+    val apps by vm.apps.collectAsStateWithLifecycle()
+    val granted by vm.listenerGranted.collectAsStateWithLifecycle()
+    val queue by vm.queue.collectAsStateWithLifecycle()
+    val failed by vm.failed.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.ensureApps() }
     var tab by remember { mutableIntStateOf(0) }
     var q by remember { mutableStateOf("") }
@@ -225,8 +226,8 @@ fun NotifScreen(vm: MainViewModel, back: () -> Unit) {
 // ---------- 4. AI Configuration ----------
 @Composable
 fun AiConfigScreen(vm: MainViewModel, back: () -> Unit) {
-    val s by vm.settings.collectAsState()
-    val ai by vm.aiState.collectAsState()
+    val s by vm.settings.collectAsStateWithLifecycle()
+    val ai by vm.aiState.collectAsStateWithLifecycle()
     val cur = s
     var showConsent by remember { mutableStateOf(false) }
     Page("ตั้งค่า AI", "เชื่อมต่อ Backend ที่เก็บ API Key ไว้อย่างปลอดภัย", onBack = back) {
@@ -297,8 +298,8 @@ fun AiConfigScreen(vm: MainViewModel, back: () -> Unit) {
 @Composable
 fun PopupCustomScreen(vm: MainViewModel, go: (String) -> Unit, back: () -> Unit) {
     val c = LocalContext.current
-    val s by vm.settings.collectAsState()
-    val overlay by vm.overlayGranted.collectAsState()
+    val s by vm.settings.collectAsStateWithLifecycle()
+    val overlay by vm.overlayGranted.collectAsStateWithLifecycle()
     val cur = s
     Page("ปรับแต่ง Popup", "ลากส่วนหัวเพื่อย้าย • ลากมุมล่างขวาเพื่อปรับขนาด • ปัดเนื้อหาเพื่อซ่อน", onBack = back) {
         if (cur == null) { items(3) { Skeleton(Modifier.fillMaxWidth().height(80.dp), androidx.compose.foundation.shape.RoundedCornerShape(20.dp)) }; return@Page }
@@ -353,7 +354,7 @@ fun PopupCustomScreen(vm: MainViewModel, go: (String) -> Unit, back: () -> Unit)
 @Composable
 fun GeneralSettingsScreen(vm: MainViewModel, back: () -> Unit) {
     val c = LocalContext.current
-    val s by vm.settings.collectAsState()
+    val s by vm.settings.collectAsStateWithLifecycle()
     val cur = s
     Page("ตั้งค่าทั่วไป", onBack = back) {
         if (cur == null) { items(2) { Skeleton(Modifier.fillMaxWidth().height(80.dp), androidx.compose.foundation.shape.RoundedCornerShape(20.dp)) }; return@Page }
@@ -394,11 +395,11 @@ fun GeneralSettingsScreen(vm: MainViewModel, back: () -> Unit) {
 @Composable
 fun PrivacyScreen(vm: MainViewModel, back: () -> Unit) {
     val c = LocalContext.current
-    val s by vm.settings.collectAsState()
-    val apps by vm.apps.collectAsState()
-    val listener by vm.listenerGranted.collectAsState()
-    val overlay by vm.overlayGranted.collectAsState()
-    val notif by vm.notifGranted.collectAsState()
+    val s by vm.settings.collectAsStateWithLifecycle()
+    val apps by vm.apps.collectAsStateWithLifecycle()
+    val listener by vm.listenerGranted.collectAsStateWithLifecycle()
+    val overlay by vm.overlayGranted.collectAsStateWithLifecycle()
+    val notif by vm.notifGranted.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.ensureApps() }
     var confirmDelete by remember { mutableStateOf(false) }
     val cur = s
@@ -467,6 +468,7 @@ fun PrivacyScreen(vm: MainViewModel, back: () -> Unit) {
 @Composable
 fun MoreScreen(go: (String) -> Unit) {
     Page("เพิ่มเติม") {
+        item { hub("Voice Assistant", "สั่งด้วยเสียง ถามเรื่องแจ้งเตือน ฟังคำตอบ (กดไมค์เองทุกครั้ง)", Icons.Outlined.Mic) { go("voice") } }
         item { hub("Daily AI Briefing", "รายงานสรุปประจำวัน ดูย้อนหลังได้", Icons.Outlined.AutoAwesome) { go("briefing") } }
         item { hub("สถิติการแจ้งเตือน", "รายวัน แอปที่ส่งมากสุด สัดส่วนประเภท ช่วงเวลา", Icons.Outlined.BarChart) { go("analytics") } }
         item { hub("ค้นหา", "ค้นหาคน แอป คำสำคัญ พร้อมกรองวันที่/ประเภท", Icons.Outlined.Search) { go("search") } }

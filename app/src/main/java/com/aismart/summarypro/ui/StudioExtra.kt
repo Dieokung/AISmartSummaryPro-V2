@@ -1,5 +1,6 @@
 package com.aismart.summarypro.ui
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.app.NotificationManager
 import android.content.Intent
 import android.provider.Settings
@@ -213,9 +214,9 @@ internal fun NotifTab(vm: MainViewModel, st: StudioState, onEdit: (ImageSlot) ->
     val n = d.notif
     fun nEdit(key: String? = null, f: (NotifStyle) -> NotifStyle) = st.edit(key) { it.copy(notif = f(it.notif)) }
 
-    val settings by vm.settings.collectAsState()
-    val overlay by vm.overlayGranted.collectAsState()
-    val real by vm.latest.collectAsState()
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val overlay by vm.overlayGranted.collectAsStateWithLifecycle()
+    val real by vm.latest.collectAsStateWithLifecycle()
     val usingSample = real.isNullOrEmpty()
     val sample = remember { sampleSummaries() }
     val items = if (usingSample) sample else real!!

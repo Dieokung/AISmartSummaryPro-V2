@@ -28,10 +28,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val share = SharingStarted.WhileSubscribed(5_000)
 
-    val total = dao.totalCount().stateIn(viewModelScope, share, 0)
-    val done = dao.doneCount().stateIn(viewModelScope, share, 0)
-    val pending = dao.pendingCount().stateIn(viewModelScope, share, 0)
-    val failed = dao.failedCount().stateIn(viewModelScope, share, 0)
+    // V2.8: ดึงตัวเลข 4 ค่าจาก Query เดียว (เดิม 4 Query รันซ้ำทุกครั้งที่มีแจ้งเตือนเข้า)
+    private val counts = dao.msgCounts().stateIn(viewModelScope, share, MsgCounts(0, 0, 0, 0))
+    val total = counts.map { it.total }.distinctUntilChanged().stateIn(viewModelScope, share, 0)
+    val done = counts.map { it.done }.distinctUntilChanged().stateIn(viewModelScope, share, 0)
+    val pending = counts.map { it.pending }.distinctUntilChanged().stateIn(viewModelScope, share, 0)
+    val failed = counts.map { it.failed }.distinctUntilChanged().stateIn(viewModelScope, share, 0)
     val queue = dao.recentMessages().stateIn(viewModelScope, share, emptyList())
     val summaries: StateFlow<List<SummaryEntity>?> =
         dao.summaries().map<List<SummaryEntity>, List<SummaryEntity>?> { it }

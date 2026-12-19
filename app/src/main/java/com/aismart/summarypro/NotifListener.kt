@@ -155,10 +155,18 @@ class NotifListener : NotificationListenerService() {
         } catch (e: Exception) { pkg }
     }
 
-    private fun sha(s: String): String =
-        MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
+    private fun sha(s: String): String {
+        val d = MessageDigest.getInstance("SHA-256").digest(s.toByteArray())
+        val out = CharArray(d.size * 2)
+        for (i in d.indices) {
+            val v = d[i].toInt() and 0xFF
+            out[i * 2] = HEX[v ushr 4]; out[i * 2 + 1] = HEX[v and 0x0F]
+        }
+        return String(out)
+    }
 
     companion object {
+        private val HEX = "0123456789abcdef".toCharArray()
         private val BLOCKED_CATEGORIES = setOf(
             Notification.CATEGORY_CALL, Notification.CATEGORY_ALARM, Notification.CATEGORY_PROGRESS,
             Notification.CATEGORY_TRANSPORT, Notification.CATEGORY_SERVICE, Notification.CATEGORY_SYSTEM,

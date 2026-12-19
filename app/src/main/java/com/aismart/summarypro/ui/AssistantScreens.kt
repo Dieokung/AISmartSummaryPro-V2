@@ -1,5 +1,6 @@
 package com.aismart.summarypro.ui
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -36,10 +37,10 @@ private val SUGGESTIONS = listOf(
 
 @Composable
 fun ChatScreen(vm: MainViewModel, go: (String) -> Unit) {
-    val s by vm.settings.collectAsState()
-    val chats by vm.chats.collectAsState()
-    val sending by vm.chatSending.collectAsState()
-    val error by vm.chatError.collectAsState()
+    val s by vm.settings.collectAsStateWithLifecycle()
+    val chats by vm.chats.collectAsStateWithLifecycle()
+    val sending by vm.chatSending.collectAsStateWithLifecycle()
+    val error by vm.chatError.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
     var input by rememberSaveable { mutableStateOf("") }
     var confirmClear by remember { mutableStateOf(false) }
@@ -67,6 +68,7 @@ fun ChatScreen(vm: MainViewModel, go: (String) -> Unit) {
                     Text("AI Assistant", fontSize = 24.sp, fontWeight = FontWeight.Bold)
                     Text("ตอบจากประวัติแจ้งเตือนจริงในเครื่องเท่านั้น", color = Muted, fontSize = 13.sp)
                 }
+                IconButton(onClick = { go("voice") }) { Icon(Icons.Outlined.Mic, "Voice Assistant", tint = Purple) }
                 IconButton(onClick = { confirmClear = true }, enabled = list.isNotEmpty()) {
                     Icon(Icons.Outlined.DeleteSweep, "ล้างแชต")
                 }
@@ -220,11 +222,11 @@ private fun AiBubble(vm: MainViewModel, c: ChatEntity) {
 // ======================================================================
 @Composable
 fun AnalyticsScreen(vm: MainViewModel, back: () -> Unit) {
-    val days by vm.analyticsDays.collectAsState()
-    val daily by vm.aDaily.collectAsState()
-    val hours by vm.aHours.collectAsState()
-    val apps by vm.aApps.collectAsState()
-    val cats by vm.aCats.collectAsState()
+    val days by vm.analyticsDays.collectAsStateWithLifecycle()
+    val daily by vm.aDaily.collectAsStateWithLifecycle()
+    val hours by vm.aHours.collectAsStateWithLifecycle()
+    val apps by vm.aApps.collectAsStateWithLifecycle()
+    val cats by vm.aCats.collectAsStateWithLifecycle()
     val total = cats.values.sum()
     val important = (cats[Cat.IMPORTANT] ?: 0) + (cats[Cat.URGENT] ?: 0)
 
@@ -309,11 +311,11 @@ fun AnalyticsScreen(vm: MainViewModel, back: () -> Unit) {
 // ======================================================================
 @Composable
 fun SearchScreen(vm: MainViewModel, back: () -> Unit, go: (String) -> Unit) {
-    val cat by vm.searchCat.collectAsState()
-    val days by vm.searchDays.collectAsState()
-    val msgs by vm.searchMessages.collectAsState()
-    val sums by vm.searchSummaries.collectAsState()
-    val rems by vm.searchReminders.collectAsState()
+    val cat by vm.searchCat.collectAsStateWithLifecycle()
+    val days by vm.searchDays.collectAsStateWithLifecycle()
+    val msgs by vm.searchMessages.collectAsStateWithLifecycle()
+    val sums by vm.searchSummaries.collectAsStateWithLifecycle()
+    val rems by vm.searchReminders.collectAsStateWithLifecycle()
     var text by rememberSaveable { mutableStateOf(vm.searchQuery.value) }
     val clipboard = LocalClipboardManager.current
     val active = text.isNotBlank() || cat != Cat.ALL || days != 0

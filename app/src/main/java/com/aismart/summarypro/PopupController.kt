@@ -346,9 +346,14 @@ object PopupController {
 
     @MainThread
     private fun remove() {
-        root?.let { r -> runCatching { wm?.removeView(r) } }
+        root?.let { r ->
+            runCatching { wm?.removeView(r) }
+            (r.getChildAt(0) as? ComposeView)?.disposeComposition()   // V2.8: ปล่อย Composition ทันที
+            r.removeAllViews()
+        }
         owner?.destroy()
-        root = null; owner = null; vis = null
+        root = null; owner = null; vis = null; wm = null
+        items.value = emptyList()                                       // ไม่ถือรายการสรุปค้างไว้ใน RAM ตอน Popup ปิด
     }
 
     /** หยุดทันที: ปิด Popup โดยไม่รอแอนิเมชัน */

@@ -29,7 +29,14 @@ object RStatus {
     const val DONE = 2
 }
 
-@Entity(tableName = "messages", indices = [Index(value = ["hash"], unique = true)])
+@Entity(
+    tableName = "messages",
+    indices = [
+        Index(value = ["hash"], unique = true),
+        Index(value = ["status", "postTime"]),   // waiting()/scrubDone()/purgeDone() ไม่ต้องสแกนทั้งตาราง
+        Index(value = ["postTime"])              // รายงาน/Analytics/Search ตามช่วงเวลา
+    ]
+)
 data class MessageEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val pkg: String,
@@ -110,6 +117,9 @@ data class DayStats(
 
 data class CatCount(val category: Int, val c: Int)
 
+/** จำนวนข้อความแยกสถานะ ในคำสั่งเดียว (แทน 4 Query เดิม → Room ตรวจ/รันใหม่ 1 ครั้งต่อการเปลี่ยนตาราง แทนที่จะเป็น 4) */
+data class MsgCounts(val total: Int, val done: Int, val pending: Int, val failed: Int)
+
 @Dao
 interface AppDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
@@ -136,6 +146,13 @@ interface AppDao {
     @Query("UPDATE messages SET status = 0 WHERE status = 1")
     suspend fun resetProcessing()
 
+    @Query("""SELECT COUNT(*) AS total,
+        COALESCE(SUM(CASE WHEN status = 2 THEN 1 ELSE 0 END), 0) AS done,
+        COALESCE(SUM(CASE WHEN status = 0 OR status = 1 THEN 1 ELSE 0 END), 0) AS pending,
+        COALESCE(SUM(CASE WHEN status = 3 THEN 1 ELSE 0 END), 0) AS failed
+        FROM messages""")
+    fun msgCounts(): Flow<MsgCounts>
+
     @Query("SELECT COUNT(*) FROM messages")
     fun totalCount(): Flow<Int>
 
@@ -157,7 +174,8 @@ interface AppDao {
     @Insert
     suspend fun insertSummary(s: SummaryEntity): Long
 
-    @Query("SELECT * FROM summaries ORDER BY pinned DESC, createdAt DESC")
+    // จำกัดไม่เกิน 500 รายการ (เดิมไม่จำกัด: ที่ปักหมุดไม่ถูกลบอัตโนมัติ จึงโตได้ไม่สิ้นสุด)
+    @Query("SELECT * FROM summaries ORDER BY pinned DESC, createdAt DESC LIMIT 500")
     fun summaries(): Flow<List<SummaryEntity>>
 
     @Query("SELECT * FROM summaries ORDER BY createdAt DESC LIMIT 3")
@@ -282,6 +300,16 @@ interface AppDao {
     @Query("SELECT * FROM reminders WHERE status IN (0, 1) OR createdAt >= :from ORDER BY (dueAt IS NULL), dueAt LIMIT :limit")
     suspend fun remindersForChat(from: Long, limit: Int): List<ReminderEntity>
 
+    // ---------- V2.8 Part 2: Voice Assistant (อ่านอย่างเดียว ใช้ index postTime เดิม ไม่เปลี่ยน schema) ----------
+    @Query("SELECT COUNT(*) FROM messages WHERE postTime >= :from AND postTime < :to")
+    suspend fun countBetween(from: Long, to: Long): Int
+
+    @Query("SELECT * FROM messages WHERE text <> '' AND category >= 2 AND postTime >= :from ORDER BY category DESC, postTime DESC LIMIT :limit")
+    suspend fun importantSince(from: Long, limit: Int): List<MessageEntity>
+
+    @Query("SELECT * FROM messages WHERE text <> '' AND needsReply = 1 AND handled = 0 AND postTime >= :from ORDER BY postTime DESC LIMIT :limit")
+    suspend fun needReplySince(from: Long, limit: Int): List<MessageEntity>
+
     @Query("SELECT * FROM messages WHERE id IN (:ids)")
     suspend fun messagesByIds(ids: List<Long>): List<MessageEntity>
 
@@ -369,9 +397,17 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
     }
 }
 
+/** Migration 3→4 (V2.8): เพิ่ม index ให้ตาราง messages เท่านั้น ไม่แตะข้อมูลผู้ใช้ */
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_messages_status_postTime` ON `messages` (`status`, `postTime`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_messages_postTime` ON `messages` (`postTime`)")
+    }
+}
+
 @Database(
     entities = [MessageEntity::class, SummaryEntity::class, ReminderEntity::class, ChatEntity::class],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class AppDb : RoomDatabase() {
@@ -381,7 +417,7 @@ abstract class AppDb : RoomDatabase() {
         @Volatile private var inst: AppDb? = null
         fun get(ctx: Context): AppDb = inst ?: synchronized(this) {
             inst ?: Room.databaseBuilder(ctx.applicationContext, AppDb::class.java, "summary.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)   // ห้ามใช้ fallbackToDestructiveMigration: ต้องไม่ลบข้อมูลผู้ใช้
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)   // ห้ามใช้ fallbackToDestructiveMigration: ต้องไม่ลบข้อมูลผู้ใช้
                 .build().also { inst = it }
         }
     }
