@@ -70,8 +70,11 @@ fun rememberLoaded(spec: ImageSpec?, maxSide: Int): ImageBitmap? {
     val path = spec?.path
     val blur = spec?.adjust?.blur ?: 0
     val sharpTenths = ((spec?.adjust?.sharpen ?: 0f) * 10f).toInt()
-    val state = produceState<ImageBitmap?>(null, path, maxSide, blur, sharpTenths) {
-        value = if (path == null) null else ImageStore.load(path, maxSide, blur, sharpTenths / 10f)
+    val state = produceState<ImageBitmap?>(
+        initialValue = if (path == null) null else ImageStore.peek(path, maxSide, blur, sharpTenths / 10f),
+        path, maxSide, blur, sharpTenths
+    ) {
+        if (path != null && value == null) value = ImageStore.load(path, maxSide, blur, sharpTenths / 10f)
     }
     return if (path == null) null else state.value
 }

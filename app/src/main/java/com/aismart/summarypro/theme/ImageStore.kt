@@ -40,6 +40,7 @@ import kotlin.math.sin
  * รูปต้นฉบับในเครื่องไม่ถูกแก้ไข/ลบ และไม่มีการอัปโหลดไปที่ใด
  */
 object ImageStore {
+    private val SHARPEN_SHIFTS = intArrayOf(16, 8, 0)
     private const val IMPORT_MAX_SIDE = 1440
     private const val MAX_INPUT_BYTES = 60L * 1024 * 1024
     private lateinit var dir: File
@@ -154,6 +155,10 @@ object ImageStore {
         } catch (e: Exception) { null } catch (e: OutOfMemoryError) { null }
         finally { importing.decrementAndGet() }
     }
+
+    /** ดูในแคชอย่างเดียว (ไม่ถอดรหัส) — ใช้เป็นค่าเริ่มต้นของ UI เพื่อไม่ต้อง recompose ซ้ำเมื่อรูปอยู่ในแคชแล้ว */
+    fun peek(name: String, maxSide: Int, blur: Int, sharpen: Float): ImageBitmap? =
+        cache.get("$name|$maxSide|$blur|${(sharpen * 10).roundToInt()}")?.asImageBitmap()
 
     /** โหลดรูปตามขนาดที่ใช้จริง (+ blur/sharpen ที่ประมวลผลครั้งเดียวแล้วแคช) — คำขอ key เดียวกันที่มาพร้อมกันแชร์งานเดียว */
     suspend fun load(name: String, maxSide: Int, blur: Int, sharpen: Float): ImageBitmap? {
@@ -316,7 +321,7 @@ object ImageStore {
         if (w > 2 && h > 2) for (y in 1 until h - 1) for (x in 1 until w - 1) {
             val i = y * w + x
             var res = px[i] and (0xFF shl 24)
-            for (sh in intArrayOf(16, 8, 0)) {
+            for (sh in SHARPEN_SHIFTS) {   // V2.8: เดิมสร้าง intArrayOf ใหม่ทุกพิกเซล (หลายล้านอ็อบเจ็กต์ต่อรูป)
                 val c = (px[i] shr sh) and 255
                 val n = ((px[i - w] shr sh) and 255) + ((px[i + w] shr sh) and 255) +
                     ((px[i - 1] shr sh) and 255) + ((px[i + 1] shr sh) and 255)

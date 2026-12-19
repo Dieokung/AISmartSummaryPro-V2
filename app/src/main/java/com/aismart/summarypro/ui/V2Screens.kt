@@ -1,5 +1,6 @@
 package com.aismart.summarypro.ui
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.Context
@@ -50,18 +51,18 @@ private fun SectionTitle(text: String) {
 @Composable
 fun HomeScreen(vm: MainViewModel, go: (String) -> Unit) {
     val c = LocalContext.current
-    val s by vm.settings.collectAsState()
-    val done by vm.done.collectAsState()
-    val pending by vm.pending.collectAsState()
-    val failed by vm.failed.collectAsState()
-    val ai by vm.aiState.collectAsState()
-    val connected by ServiceState.listenerConnected.collectAsState()
-    val granted by vm.listenerGranted.collectAsState()
-    val latest by vm.latest.collectAsState()
-    val today by vm.todayStats.collectAsState()
-    val cats by vm.todayCats.collectAsState()
-    val urgent by vm.urgent.collectAsState()
-    val pendingRem by vm.pendingReminders.collectAsState()
+    val s by vm.settings.collectAsStateWithLifecycle()
+    val done by vm.done.collectAsStateWithLifecycle()
+    val pending by vm.pending.collectAsStateWithLifecycle()
+    val failed by vm.failed.collectAsStateWithLifecycle()
+    val ai by vm.aiState.collectAsStateWithLifecycle()
+    val connected by ServiceState.listenerConnected.collectAsStateWithLifecycle()
+    val granted by vm.listenerGranted.collectAsStateWithLifecycle()
+    val latest by vm.latest.collectAsStateWithLifecycle()
+    val today by vm.todayStats.collectAsStateWithLifecycle()
+    val cats by vm.todayCats.collectAsStateWithLifecycle()
+    val urgent by vm.urgent.collectAsStateWithLifecycle()
+    val pendingRem by vm.pendingReminders.collectAsStateWithLifecycle()
     val cur = s
 
     Page(greeting(), "ผู้ช่วยสรุปข้อความอัจฉริยะ", trailing = { com.aismart.summarypro.theme.ProfileAvatar(onClick = { go("studio") }) }) {
@@ -231,8 +232,8 @@ private fun PriorityCard(label: String, count: Int, color: Color, modifier: Modi
 // ======================================================================
 @Composable
 fun InboxScreen(vm: MainViewModel, onSearch: () -> Unit) {
-    val list by vm.inbox.collectAsState()
-    val filter by vm.inboxFilter.collectAsState()
+    val list by vm.inbox.collectAsStateWithLifecycle()
+    val filter by vm.inboxFilter.collectAsStateWithLifecycle()
     val clipboard = LocalClipboardManager.current
 
     Page("Smart Inbox", "ข้อความจัดลำดับความสำคัญโดย AI") {
@@ -308,12 +309,12 @@ fun InboxScreen(vm: MainViewModel, onSearch: () -> Unit) {
 // ======================================================================
 @Composable
 fun BriefingScreen(vm: MainViewModel, back: () -> Unit) {
-    val day by vm.briefingDay.collectAsState()
-    val stats by vm.briefingStats.collectAsState()
-    val highlights by vm.briefingHighlights.collectAsState()
-    val rems by vm.briefingReminders.collectAsState()
-    val days by vm.briefingDays.collectAsState()
-    val msg by vm.briefingMsg.collectAsState()
+    val day by vm.briefingDay.collectAsStateWithLifecycle()
+    val stats by vm.briefingStats.collectAsStateWithLifecycle()
+    val highlights by vm.briefingHighlights.collectAsStateWithLifecycle()
+    val rems by vm.briefingReminders.collectAsStateWithLifecycle()
+    val days by vm.briefingDays.collectAsStateWithLifecycle()
+    val msg by vm.briefingMsg.collectAsStateWithLifecycle()
     val todayStart = remember(day) { startOfDay(System.currentTimeMillis()) }
     val allDays = remember(days, todayStart) { (listOf(todayStart) + days.filter { it != todayStart }).distinct() }
 
@@ -390,8 +391,8 @@ fun BriefingScreen(vm: MainViewModel, back: () -> Unit) {
 @Composable
 fun ReminderScreen(vm: MainViewModel) {
     val c = LocalContext.current
-    val list by vm.reminders.collectAsState()
-    val s by vm.settings.collectAsState()
+    val list by vm.reminders.collectAsStateWithLifecycle()
+    val s by vm.settings.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf<ReminderEntity?>(null) }
     var adding by remember { mutableStateOf(false) }
     var viewing by remember { mutableStateOf<ReminderEntity?>(null) }

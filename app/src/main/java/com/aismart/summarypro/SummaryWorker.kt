@@ -1,6 +1,7 @@
 package com.aismart.summarypro
 
 import android.content.Context
+import androidx.room.withTransaction
 import androidx.work.*
 import com.aismart.summarypro.data.*
 import org.json.JSONArray
@@ -31,7 +32,8 @@ class SummaryWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
     override suspend fun doWork(): Result {
         val prefs = Prefs(applicationContext)
         val s = prefs.current()
-        val dao = AppDb.get(applicationContext).dao()
+        val db = AppDb.get(applicationContext)
+        val dao = db.dao()
 
         // ไม่ส่งข้อความไป AI จนกว่าผู้ใช้จะเปิดใช้งานและยอมรับ
         if (!s.monitoring || !s.aiConsent || s.backendUrl.isBlank()) return Result.success()
@@ -64,32 +66,36 @@ class SummaryWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
                 result.tasks.filter { it.groupId == g.id }.forEach {
                     tasks.put(JSONObject().put("title", it.title).put("date", it.date).put("time", it.time))
                 }
-                val sid = dao.insertSummary(
-                    SummaryEntity(
-                        createdAt = System.currentTimeMillis(),
-                        pkg = g.id,
-                        appLabel = list.first().appLabel,
-                        text = g.summary,
-                        importance = g.importance,
-                        tasksJson = tasks.toString(),
-                        repliesJson = JSONArray(g.replies).toString(),
-                        translation = g.translation,
-                        messageCount = list.size
+                // V2.8: เขียนผลสรุป + สถานะ + หมวดทั้งหมดของกลุ่มใน transaction เดียว
+                // (เดิมเขียนแยกทีละคำสั่ง → ทุก Flow ที่หน้าจอสังเกตอยู่ถูก Query ใหม่ซ้ำ ๆ ต่อ 1 กลุ่ม)
+                db.withTransaction {
+                    val sid = dao.insertSummary(
+                        SummaryEntity(
+                            createdAt = System.currentTimeMillis(),
+                            pkg = g.id,
+                            appLabel = list.first().appLabel,
+                            text = g.summary,
+                            importance = g.importance,
+                            tasksJson = tasks.toString(),
+                            repliesJson = JSONArray(g.replies).toString(),
+                            translation = g.translation,
+                            messageCount = list.size
+                        )
                     )
-                )
-                dao.complete(list.map { it.id }, sid)
-                handled += g.id
+                    dao.complete(list.map { it.id }, sid)
 
-                // V2.0: จัดหมวดรายข้อความ (ถ้า AI ไม่ตอบข้อความใด ใช้ระดับความสำคัญของกลุ่มแทน)
-                list.forEachIndexed { idx, m ->
-                    val ai = g.messages.firstOrNull { x -> x.i == idx }
-                    if (ai != null) {
-                        dao.classify(m.id, ai.category, ai.reason, ai.needsReply)
-                    } else {
-                        val c = when (g.importance) { 2 -> Cat.URGENT; 1 -> Cat.IMPORTANT; else -> Cat.GENERAL }
-                        dao.classify(m.id, c, "จัดตามภาพรวมของกลุ่มข้อความ", false)
+                    // V2.0: จัดหมวดรายข้อความ (ถ้า AI ไม่ตอบข้อความใด ใช้ระดับความสำคัญของกลุ่มแทน)
+                    list.forEachIndexed { idx, m ->
+                        val ai = g.messages.firstOrNull { x -> x.i == idx }
+                        if (ai != null) {
+                            dao.classify(m.id, ai.category, ai.reason, ai.needsReply)
+                        } else {
+                            val c = when (g.importance) { 2 -> Cat.URGENT; 1 -> Cat.IMPORTANT; else -> Cat.GENERAL }
+                            dao.classify(m.id, c, "จัดตามภาพรวมของกลุ่มข้อความ", false)
+                        }
                     }
                 }
+                handled += g.id
                 // V2.0: สร้าง Reminder จากงานที่ AI ตรวจพบ (วัน/เวลาไม่ชัด → รอผู้ใช้ยืนยัน)
                 result.tasks.filter { it.groupId == g.id }.forEach { t ->
                     ReminderFactory.fromTask(applicationContext, s, t, list.getOrNull(t.i), g.id, list.first().appLabel)
