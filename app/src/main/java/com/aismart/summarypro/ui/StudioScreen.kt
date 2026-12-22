@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.graphics.Color as AColor
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -82,7 +83,7 @@ fun StudioScreen(vm: MainViewModel, back: () -> Unit) {
         }
     }
     var editSlotKey by rememberSaveable { mutableStateOf<String?>(null) }
-    var pickKey by remember { mutableStateOf<String?>(null) }
+    var pickKey by rememberSaveable { mutableStateOf<String?>(null) }
     var showLeave by remember { mutableStateOf(false) }
     val dirty = st.draft != ThemeRuntime.saved
     val editSlot = ImageSlot.values().firstOrNull { it.key == editSlotKey }
@@ -126,18 +127,40 @@ fun StudioScreen(vm: MainViewModel, back: () -> Unit) {
         }
     }
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        val key = pickKey
-        if (uri != null && key != null) scope.launch {
-            val slot = ImageSlot.values().first { it.key == key }
-            val name = ImageStore.import(ctx, uri)
-            if (name == null) Toast.makeText(ctx, "เปิดรูปนี้ไม่ได้ ลองรูปอื่น", Toast.LENGTH_SHORT).show()
-            else st.edit { it.withImage(slot, ImageSpec(name)) }
-        }
+    fun onPicked(uri: Uri?) {
+        val slot = ImageSlot.values().firstOrNull { it.key == pickKey }
+        if (uri != null && slot != null) ImageImporter.start(ctx, uri, slot, st)
+    }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { onPicked(it) }
+    // ทางสำรองสำหรับเครื่องที่ Photo Picker ใช้ไม่ได้ (ไม่ต้องขอสิทธิ์ไฟล์)
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { onPicked(it) }
+    fun pickFile() {
+        try { filePicker.launch("image/*") }
+        catch (e: Exception) { ImageImporter.fail("เครื่องนี้ไม่มีแอปสำหรับเลือกไฟล์รูป") }
+    }
+    fun pickPhoto() {
+        try { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+        catch (e: Exception) { pickFile() }
     }
     fun pick(slot: ImageSlot) {
+        if (ImageImporter.busy) return
         pickKey = slot.key
-        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        pickPhoto()
+    }
+
+    ImageImporter.error?.let { reason ->
+        AlertDialog(
+            onDismissRequest = { ImageImporter.clearError() },
+            title = { Text("นำเข้ารูปไม่สำเร็จ") },
+            text = { Text(reason) },
+            confirmButton = { TextButton(onClick = { ImageImporter.clearError(); pickPhoto() }) { Text("ลองใหม่") } },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { ImageImporter.clearError() }) { Text("ปิด") }
+                    TextButton(onClick = { ImageImporter.clearError(); pickFile() }) { Text("เลือกจากไฟล์") }
+                }
+            }
+        )
     }
 
     BackHandler {
@@ -183,6 +206,13 @@ fun StudioScreen(vm: MainViewModel, back: () -> Unit) {
                 PButton("Undo", { st.undo() }, Modifier.weight(1f), Icons.AutoMirrored.Outlined.Undo, filled = false, enabled = st.canUndo)
                 PButton("Redo", { st.redo() }, Modifier.weight(1f), Icons.AutoMirrored.Outlined.Redo, filled = false, enabled = st.canRedo)
                 PButton("Reset", { st.edit { ThemeConfig(name = it.name) } }, Modifier.weight(1f), Icons.Outlined.RestartAlt, filled = false, danger = true)
+            }
+        }
+        if (ImageImporter.busy) item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(20.dp), color = Purple, strokeWidth = 2.dp)
+                Spacer(Modifier.width(10.dp))
+                Text("กำลังนำเข้ารูป…", color = Muted, fontSize = 13.sp)
             }
         }
         if (editSlot != null) {

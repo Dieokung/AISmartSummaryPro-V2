@@ -15,6 +15,7 @@ import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.Toast
 import androidx.annotation.MainThread
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.runtime.mutableIntStateOf
@@ -34,6 +35,7 @@ import com.aismart.summarypro.data.*
 import com.aismart.summarypro.theme.ThemeRuntime
 import com.aismart.summarypro.ui.AppTheme
 import com.aismart.summarypro.ui.PopupContent
+import com.aismart.summarypro.voice.VoiceLaunch
 import kotlinx.coroutines.*
 import kotlin.math.hypot
 
@@ -63,6 +65,7 @@ private class DragFrame(
     private val headerPx: Int,
     private val handlePx: Int,
     private val isMini: () -> Boolean,
+    private val miniButtonPx: Int,
     private val onMove: (Int, Int) -> Unit,
     private val onResize: (Int, Int) -> Unit,
     private val onEnd: () -> Unit
@@ -83,7 +86,7 @@ private class DragFrame(
                 sx = e.rawX; sy = e.rawY; lx = sx; ly = sy
                 dragging = false
                 mode = when {
-                    isMini() -> Mode.MOVE
+                    isMini() -> if (e.x > width - miniButtonPx) Mode.NONE else Mode.MOVE   // โซนปุ่มไมค์ไม่ลาก
                     e.x > width - handlePx && e.y > height - handlePx -> Mode.RESIZE
                     e.y < headerPx -> Mode.MOVE
                     else -> Mode.NONE
@@ -264,6 +267,7 @@ object PopupController {
             frame = DragFrame(
                 app, (64 * density).toInt(), (44 * density).toInt(),
                 isMini = { mini.value },
+                miniButtonPx = (48 * density).toInt(),
                 onMove = { dx, dy ->
                     val halfSpace = ((dm.widthPixels - frame.width) / 2).coerceAtLeast(0)
                     params.x = (params.x + dx).coerceIn(-halfSpace, halfSpace)
@@ -311,7 +315,8 @@ object PopupController {
                                 mini.value = next
                                 scope.launch { Prefs(app).set(K.popupMini, next) }
                             },
-                            onRemoved = { remove() }
+                            onRemoved = { remove() },
+                            onMic = { openVoice(app) }
                         )
                     }
                 }
@@ -323,6 +328,18 @@ object PopupController {
             manager.addView(frame, params)
         } catch (e: Exception) {
             remove()
+        }
+    }
+
+    /** ปุ่มไมค์: เปิดหน้า Voice ใน MainActivity แล้วย่อ Popup ไม่ให้บังหน้าจอ (ไม่บันทึกเป็นค่าถาวร) */
+    private fun openVoice(app: Context) {
+        VoiceLaunch.request()
+        try {
+            app.startActivity(openIntent(app, "voice"))
+            mini.value = true
+        } catch (e: Exception) {
+            VoiceLaunch.consume()
+            Toast.makeText(app, "เปิด Voice Assistant ไม่ได้ ลองเปิดจากในแอป", Toast.LENGTH_SHORT).show()
         }
     }
 

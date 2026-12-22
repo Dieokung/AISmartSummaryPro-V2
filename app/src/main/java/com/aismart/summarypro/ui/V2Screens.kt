@@ -1,6 +1,8 @@
 package com.aismart.summarypro.ui
 
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.launch
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.Context
@@ -65,6 +67,19 @@ fun HomeScreen(vm: MainViewModel, go: (String) -> Unit) {
     val pendingRem by vm.pendingReminders.collectAsStateWithLifecycle()
     val cur = s
 
+    // V2.9: โหลดเฉพาะตอนหน้า Home แสดงอยู่ ไม่ผูกกับ Recomposition
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(cur?.placeLat, cur?.placeLon, cur?.footballToken) {
+        val st = cur ?: return@LaunchedEffect
+        owner.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            while (true) {
+                vm.refreshDashboard(st)
+                kotlinx.coroutines.delay(60_000)
+            }
+        }
+    }
+
     Page(greeting(), "ผู้ช่วยสรุปข้อความอัจฉริยะ", trailing = { com.aismart.summarypro.theme.ProfileAvatar(onClick = { go("studio") }) }) {
         if (cur == null) {
             item { Skeleton(Modifier.fillMaxWidth().height(32.dp)) }
@@ -87,7 +102,7 @@ fun HomeScreen(vm: MainViewModel, go: (String) -> Unit) {
                 Pill(if (running) "Service ทำงาน" else "Service หยุด", if (running) Ok else Muted)
                 Spacer(Modifier.weight(1f))
                 IconButton(onClick = { go("search") }) { Icon(Icons.Outlined.Search, "ค้นหา") }
-                IconButton(onClick = { vm.checkAi(); vm.refreshPermissions(); vm.refreshDay() }) { Icon(Icons.Outlined.Refresh, "รีเฟรช") }
+                IconButton(onClick = { vm.checkAi(); vm.refreshPermissions(); vm.refreshDay(); scope.launch { vm.refreshDashboard(cur, force = true) } }) { Icon(Icons.Outlined.Refresh, "รีเฟรช") }
                 IconButton(onClick = { go("settings") }) { Icon(Icons.Outlined.Settings, "ตั้งค่า") }
             }
         }
@@ -104,6 +119,10 @@ fun HomeScreen(vm: MainViewModel, go: (String) -> Unit) {
         if (cur.allowedApps.isEmpty()) item { WarnCard("ยังไม่ได้เลือกแอปที่จะติดตาม", "เลือกแอป") { go("notif") } }
         if (cur.backendUrl.isBlank()) item { WarnCard("ยังไม่ได้ตั้งค่า Backend ของ AI", "ตั้งค่า AI") { go("ai") } }
         else if (!cur.aiConsent) item { WarnCard("AI ยังปิดอยู่ ข้อความจะไม่ถูกส่งออกจากเครื่อง (จึงยังไม่มีการจัดหมวด)", "เปิดใช้งาน AI") { go("ai") } }
+
+        // V2.9: อากาศ + ฟุตบอล
+        item(key = "weather") { WeatherCard(vm, cur) }
+        item(key = "football") { FootballCard(vm, cur) }
 
         // 2. Today's Briefing
         item {

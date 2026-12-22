@@ -3,11 +3,17 @@ package com.aismart.summarypro.ui
 import android.widget.Toast
 import androidx.compose.animation.*
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -16,6 +22,7 @@ import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Minimize
 import androidx.compose.material.icons.outlined.OpenInFull
 import androidx.compose.material.icons.outlined.OpenInNew
@@ -25,6 +32,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -33,15 +41,18 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aismart.summarypro.data.SummaryEntity
 import com.aismart.summarypro.data.parseStrings
+import com.aismart.summarypro.voice.VoiceLaunch
 import kotlin.math.abs
 import com.aismart.summarypro.theme.ImageSlot
 import com.aismart.summarypro.theme.Motion
@@ -70,7 +81,8 @@ fun PopupContent(
     onOpen: () -> Unit,
     onPin: (Long) -> Unit,
     onToggleMini: () -> Unit,
-    onRemoved: () -> Unit
+    onRemoved: () -> Unit,
+    onMic: () -> Unit = {}
 ) {
     LaunchedEffect(vis.currentState, vis.targetState) {
         if (!vis.targetState && !vis.currentState) onRemoved()
@@ -87,11 +99,15 @@ fun PopupContent(
         ) {
             AnimatedContent(
                 targetState = mini,
-                transitionSpec = { fadeIn(Motion.tween<Float>(180)) togetherWith fadeOut(Motion.tween<Float>(120)) },
+                transitionSpec = {
+                    (fadeIn(Motion.tween<Float>(220)) + scaleIn(Motion.tween<Float>(220), initialScale = 0.92f))
+                        .togetherWith(fadeOut(Motion.tween<Float>(180)) + scaleOut(Motion.tween<Float>(180), targetScale = 0.95f))
+                        .using(SizeTransform(clip = false) { _, _ -> Motion.tween<IntSize>(240) })
+                },
                 label = "popupMode"
             ) { isMini ->
-                if (isMini) MiniPill(items, onToggleMini)
-                else FullPopup(items, widthDp, heightDp, vis.targetState, onClose, onOpen, onPin, onToggleMini)
+                if (isMini) MiniPill(items, onToggleMini, onMic)
+                else FullPopup(items, widthDp, heightDp, vis.targetState, onClose, onOpen, onPin, onToggleMini, onMic)
             }
         }
     }
@@ -114,14 +130,45 @@ private fun PopupIcon(box: Dp, glyph: Dp, desc: String?) {
 }
 
 @Composable
-private fun MiniPill(items: List<SummaryEntity>, onExpand: () -> Unit) {
+private fun MicButton(onClick: () -> Unit) {
+    val pal = notifPalette()
+    val listening = VoiceLaunch.listening
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val scale = animateFloatAsState(if (pressed) 0.85f else 1f, Motion.pressSpec(), label = "micPress")
+    // สร้าง Animation วนเฉพาะตอนกำลังฟัง
+    val pulse: State<Float> = if (listening && Motion.enabled) {
+        rememberInfiniteTransition(label = "micPulse").animateFloat(
+            0f, 1f, infiniteRepeatable(tween(900), RepeatMode.Restart), label = "micRing"
+        )
+    } else remember { mutableStateOf(0f) }
+
+    Box(
+        Modifier.size(40.dp)
+            .graphicsLayer { scaleX = scale.value; scaleY = scale.value }
+            .drawBehind {
+                if (listening) drawCircle(pal.accent.copy(alpha = 0.45f * (1f - pulse.value)), radius = size.minDimension / 2f * (0.8f + 0.2f * pulse.value))
+            }
+            .clip(CircleShape)
+            .clickable(interactionSource = source, indication = LocalIndication.current, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            Icons.Outlined.Mic, if (listening) "กำลังฟัง แตะเพื่อไปหน้า Voice" else "สั่งด้วยเสียง",
+            tint = if (listening) pal.accent else pal.text, modifier = Modifier.size(22.dp)
+        )
+    }
+}
+
+@Composable
+private fun MiniPill(items: List<SummaryEntity>, onExpand: () -> Unit, onMic: () -> Unit) {
     val pal = notifPalette()
     val shape = RoundedCornerShape(50)
     val count = items.sumOf { it.messageCount }
     val top = items.maxOfOrNull { it.importance } ?: 0
     Row(
         Modifier.clip(shape).background(pal.bg).border(1.dp, pal.accent.copy(alpha = 0.55f), shape)
-            .clickable(onClick = onExpand).padding(start = 8.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
+            .clickable(onClick = onExpand).padding(start = 8.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         PopupIcon(28.dp, 16.dp, "ขยาย Popup")
@@ -131,6 +178,8 @@ private fun MiniPill(items: List<SummaryEntity>, onExpand: () -> Unit) {
             Spacer(Modifier.width(6.dp))
             Box(Modifier.size(8.dp).clip(CircleShape).background(importanceColor(top)))
         }
+        Spacer(Modifier.width(8.dp))
+        MicButton(onMic)
     }
 }
 
@@ -143,7 +192,8 @@ private fun FullPopup(
     onClose: () -> Unit,
     onOpen: () -> Unit,
     onPin: (Long) -> Unit,
-    onToggleMini: () -> Unit
+    onToggleMini: () -> Unit,
+    onMic: () -> Unit
 ) {
     val pal = notifPalette()
     val ctx = LocalContext.current
@@ -288,6 +338,8 @@ private fun FullPopup(
             // ปุ่มล่าง + มุมจับปรับขนาด (ขนาดตรงกับโซนที่ DragFrame ตรวจจับ)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 PButton("ดูรายละเอียด", onOpen, Modifier.weight(1f), icon = Icons.Outlined.OpenInNew, accent = pal.accent)
+                Spacer(Modifier.width(6.dp))
+                MicButton(onMic)
                 Box(Modifier.size(40.dp), contentAlignment = Alignment.BottomEnd) {
                     Icon(Icons.Outlined.OpenInFull, "ลากเพื่อปรับขนาด", tint = pal.muted, modifier = Modifier.size(16.dp).rotate(90f))
                 }

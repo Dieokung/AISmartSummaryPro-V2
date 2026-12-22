@@ -26,7 +26,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.draw.shadow
 import com.aismart.summarypro.theme.*
-import com.aismart.summarypro.theme.Motion
 
 @Composable
 fun GlassCard(

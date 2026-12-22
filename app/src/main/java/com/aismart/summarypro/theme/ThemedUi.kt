@@ -60,7 +60,7 @@ fun DrawScope.drawAdjusted(
         rotate(a.rotation, Offset.Zero)
         scale(s, s, Offset.Zero)
     }) {
-        drawImage(img, topLeft = Offset(-bw / 2f, -bh / 2f), alpha = a.opacity, colorFilter = cf)
+        drawImage(img, topLeft = Offset(-bw / 2f, -bh / 2f), alpha = a.opacity, colorFilter = cf, filterQuality = FilterQuality.Medium)
     }
 }
 
@@ -69,14 +69,14 @@ fun DrawScope.drawAdjusted(
 fun rememberLoaded(spec: ImageSpec?, maxSide: Int): ImageBitmap? {
     val path = spec?.path
     val blur = spec?.adjust?.blur ?: 0
-    val sharpTenths = ((spec?.adjust?.sharpen ?: 0f) * 10f).toInt()
-    val state = produceState<ImageBitmap?>(
-        initialValue = if (path == null) null else ImageStore.peek(path, maxSide, blur, sharpTenths / 10f),
-        path, maxSide, blur, sharpTenths
-    ) {
-        if (path != null && value == null) value = ImageStore.load(path, maxSide, blur, sharpTenths / 10f)
+    val sharpen = ((spec?.adjust?.sharpen ?: 0f) * 10f).toInt() / 10f
+    val cached = if (path == null) null else ImageStore.peek(path, maxSide, blur, sharpen)
+    var shown by remember { mutableStateOf(cached) }
+    // ต้องโหลดใหม่ทุกครั้งที่ค่าใดค่าหนึ่งเปลี่ยน แม้จะมีภาพเก่าค้างอยู่
+    LaunchedEffect(path, maxSide, blur, sharpen) {
+        shown = if (path == null) null else ImageStore.load(path, maxSide, blur, sharpen)
     }
-    return if (path == null) null else state.value
+    return if (path == null) null else cached ?: shown
 }
 
 /** ใส่ภาพของ slot เป็นพื้นหลังของ composable นี้ (การ์ด ปุ่ม Popup ฯลฯ) */

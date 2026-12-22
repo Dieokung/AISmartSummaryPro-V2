@@ -11,7 +11,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -44,6 +43,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.withResumed
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -60,6 +61,7 @@ import com.aismart.summarypro.data.AppSettings
 import com.aismart.summarypro.data.K
 import com.aismart.summarypro.theme.Motion
 import com.aismart.summarypro.voice.VPhase
+import com.aismart.summarypro.voice.VoiceLaunch
 import com.aismart.summarypro.voice.VoiceViewModel
 import kotlinx.coroutines.delay
 import kotlin.math.PI
@@ -110,6 +112,13 @@ fun VoiceScreen(mainVm: MainViewModel, go: (String) -> Unit, back: () -> Unit, v
         VPhase.LISTENING -> voice.stopListening()
         VPhase.RECOGNIZING, VPhase.THINKING -> voice.cancel()
         else -> startMic()          // IDLE / ERROR / SPEAKING (พูดทับ = คำสั่งใหม่ หยุดเสียงเดิมทันที)
+    }
+
+    // จากปุ่มไมค์บน Popup: รอให้หน้าแสดงพร้อม (RESUMED) แล้วเริ่มฟังครั้งเดียว
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(VoiceLaunch.tick) {
+        owner.lifecycle.withResumed { }
+        if (VoiceLaunch.consume() && voice.phase.value != VPhase.LISTENING) startMic()
     }
 
     // เปิดหน้าตามคำสั่ง หลังอ่านคำตอบจบ (มีเวลาสำรอง กัน TTS ค้าง)

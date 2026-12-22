@@ -11,6 +11,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 
 enum class VPhase { IDLE, LISTENING, RECOGNIZING, THINKING, SPEAKING, ERROR }
@@ -57,6 +58,7 @@ class VoiceViewModel(app: Application) : AndroidViewModel(app) {
 
     private var lastSpoken = ""
     private var job: Job? = null
+    private var startJob: Job? = null
     private var userStopped = false
 
     private val stt = SpeechInput(app, object : SpeechInput.Callback {
@@ -87,11 +89,16 @@ class VoiceViewModel(app: Application) : AndroidViewModel(app) {
 
     val micAvailable: Boolean get() = stt.isAvailable()
 
+    init {
+        viewModelScope.launch { _phase.collect { VoiceLaunch.listening = it == VPhase.LISTENING } }
+    }
+
     // ---------------- Push-to-Talk ----------------
 
     /** เรียกหลังผู้ใช้กดไมค์และมีสิทธิ์ RECORD_AUDIO แล้วเท่านั้น */
     fun startListening() {
-        viewModelScope.launch {
+        startJob?.cancel()                 // กันไมค์เปิดหลังผู้ใช้ออกจากหน้าไปแล้ว
+        startJob = viewModelScope.launch {
             val s = prefs.current()
             stopSpeaking()                    // คำสั่งใหม่ → หยุดเสียงเดิมทันที (กันไมค์รับเสียงตัวเอง)
             job?.cancel()
@@ -116,6 +123,7 @@ class VoiceViewModel(app: Application) : AndroidViewModel(app) {
 
     /** ยกเลิกทุกอย่าง: ไมค์ + กำลังประมวลผล + เสียงพูด */
     fun cancel() {
+        startJob?.cancel()
         job?.cancel(); job = null
         stt.release()
         tts.stop()
@@ -239,9 +247,11 @@ class VoiceViewModel(app: Application) : AndroidViewModel(app) {
 
     /** ออกจากหน้า/แอปไปเบื้องหลัง: ปิดไมค์ หยุดเสียง คืน Engine ทั้งสอง (สร้างใหม่เมื่อกลับมาใช้) */
     fun shutdown() {
+        startJob?.cancel()
         job?.cancel(); job = null
         stt.release()
         tts.release()
+        VoiceLaunch.listening = false
         level.floatValue = 0f
         _awaitingSend.value = false
         if (_phase.value != VPhase.ERROR) _phase.value = VPhase.IDLE
@@ -250,6 +260,7 @@ class VoiceViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         main.removeCallbacksAndMessages(null)
+        VoiceLaunch.listening = false
         stt.release()
         tts.release()
         super.onCleared()

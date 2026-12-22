@@ -41,7 +41,12 @@ data class AppSettings(
     val voiceMuted: Boolean = false,     // ปิดเสียงตอบ (แสดงเป็นข้อความอย่างเดียว)
     val voiceName: String = "",          // ชื่อเสียง TTS ที่เลือก ("" = ค่าเริ่มต้นของเครื่อง)
     val voiceOffline: Boolean = false,   // ขอให้รู้จำเสียงบนเครื่อง (ถ้าเครื่องรองรับ)
-    val voiceAutoSend: Boolean = true    // ส่งคำสั่งอัตโนมัติเมื่อฟังจบ (ปิด = รอผู้ใช้กดส่ง)
+    val voiceAutoSend: Boolean = true,   // ส่งคำสั่งอัตโนมัติเมื่อฟังจบ (ปิด = รอผู้ใช้กดส่ง)
+    // ---- V2.9 Part 1: Dashboard ----
+    val footballToken: String = "",
+    val placeName: String = "กรุงเทพมหานคร",
+    val placeLat: Float = 13.75f,
+    val placeLon: Float = 100.50f
 )
 
 object K {
@@ -74,6 +79,10 @@ object K {
     val voiceName = stringPreferencesKey("voice_name")
     val voiceOffline = booleanPreferencesKey("voice_offline")
     val voiceAutoSend = booleanPreferencesKey("voice_auto_send")
+    val footballToken = stringPreferencesKey("football_token")
+    val placeName = stringPreferencesKey("place_name")
+    val placeLat = floatPreferencesKey("place_lat")
+    val placeLon = floatPreferencesKey("place_lon")
 }
 
 class Prefs(ctx: Context) {
@@ -109,7 +118,11 @@ class Prefs(ctx: Context) {
             voiceMuted = p[K.voiceMuted] ?: false,
             voiceName = p[K.voiceName] ?: "",
             voiceOffline = p[K.voiceOffline] ?: false,
-            voiceAutoSend = p[K.voiceAutoSend] ?: true
+            voiceAutoSend = p[K.voiceAutoSend] ?: true,
+            footballToken = p[K.footballToken] ?: "",
+            placeName = p[K.placeName] ?: "กรุงเทพมหานคร",
+            placeLat = p[K.placeLat] ?: 13.75f,
+            placeLon = p[K.placeLon] ?: 100.50f
         )
     }.distinctUntilChanged()
 

@@ -57,7 +57,7 @@ for f,t in alltext.items():
             if m not in members: print(f'vm.{m} not found in MainViewModel (used in {f})'); bad+=1
 # K.<key> used exist
 prefs=alltext['app/src/main/java/com/aismart/summarypro/data/Prefs.kt']
-keys=set(re.findall(r'val (\w+) = (?:boolean|int|string|stringSet)PreferencesKey',prefs))
+keys=set(re.findall(r'val (\w+) = (?:boolean|int|float|string|stringSet)PreferencesKey',prefs))
 for f,t in alltext.items():
     for k in set(re.findall(r'\bK\.(\w+)',t)):
         if k not in keys: print(f'K.{k} not defined ({f})'); bad+=1

@@ -23,6 +23,30 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val dao = AppDb.get(ctx).dao()
     val prefs = Prefs(ctx)
 
+    // ---------- V2.9 Part 1: Dashboard ----------
+    private val dashRepo = com.aismart.summarypro.data.dashboard.DashboardRepository(ctx)
+    val football = dashRepo.footballState
+    val weather = dashRepo.weatherState
+
+    /** เรียกจาก Coroutine ของหน้า Home เท่านั้น — ออกจากหน้า = ยกเลิก Request */
+    suspend fun refreshDashboard(s: AppSettings, force: Boolean = false) = kotlinx.coroutines.coroutineScope {
+        launch {
+            dashRepo.refreshWeather(
+                com.aismart.summarypro.data.dashboard.Place(s.placeName, s.placeLat.toDouble(), s.placeLon.toDouble()), force
+            )
+        }
+        launch { dashRepo.refreshFootball(s.footballToken, force) }
+        Unit
+    }
+
+    suspend fun searchPlaces(q: String) = dashRepo.searchPlaces(q)
+
+    fun setPlace(p: com.aismart.summarypro.data.dashboard.Place) = viewModelScope.launch {
+        prefs.edit { it[K.placeName] = p.name; it[K.placeLat] = p.lat.toFloat(); it[K.placeLon] = p.lon.toFloat() }
+    }
+
+    fun setFootballToken(t: String) = viewModelScope.launch { prefs.set(K.footballToken, t.trim()) }
+
     val settings: StateFlow<AppSettings?> =
         prefs.flow.map<AppSettings, AppSettings?> { it }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 

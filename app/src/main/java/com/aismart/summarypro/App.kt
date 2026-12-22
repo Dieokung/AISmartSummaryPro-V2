@@ -39,6 +39,7 @@ class App : Application() {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         ImageStore.onTrim(level)
+        com.aismart.summarypro.ui.CrestLoader.onTrim(level)
     }
 
     companion object {

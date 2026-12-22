@@ -47,7 +47,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        pendingRoute.value = intent?.getStringExtra("route")
+        // เปิดหน้าตาม Intent เฉพาะครั้งแรก ไม่ทำซ้ำเมื่อหมุนจอ
+        if (savedInstanceState == null) pendingRoute.value = intent?.getStringExtra("route")
         setContent {
             AppTheme {
                 val askNotif = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { vm.refreshPermissions() }
@@ -148,7 +149,7 @@ private fun Root(vm: MainViewModel, pendingRoute: MutableState<String?>) {
             page("home") { HomeScreen(vm, ::go) }
             page("inbox") { InboxScreen(vm) { go("search") } }
             page("assistant") { ChatScreen(vm, ::go) }
-            page("voice") { VoiceScreen(vm, ::go, { nav.popBackStack() }) }
+            page("voice") { VoiceScreen(vm, ::go) { nav.popBackStack() } }
             page("reminders") { ReminderScreen(vm) }
             page("briefing") { BriefingScreen(vm) { nav.popBackStack() } }
             page("analytics") { AnalyticsScreen(vm) { nav.popBackStack() } }

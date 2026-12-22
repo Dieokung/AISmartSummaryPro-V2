@@ -7,15 +7,20 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.ColorMatrixColorFilter
+import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.net.Uri
+import android.os.Build
+import android.util.Log
+import androidx.annotation.RequiresApi
 import android.util.LruCache
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.exifinterface.media.ExifInterface
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -24,8 +29,12 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileNotFoundException
+import java.io.IOException
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
@@ -35,6 +44,12 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
+/** ผลการนำเข้ารูป: สำเร็จ (ชื่อไฟล์ในแอป) หรือสาเหตุที่แสดงให้ผู้ใช้ได้ */
+sealed class ImageImportResult {
+    data class Ok(val name: String) : ImageImportResult()
+    data class Fail(val reason: String) : ImageImportResult()
+}
+
 /**
  * นำเข้ารูปจากแกลเลอรี (Photo Picker ไม่ต้องขอสิทธิ์อ่านไฟล์) → ย่อ + แก้ EXIF → เก็บในที่เก็บส่วนตัวของแอป
  * รูปต้นฉบับในเครื่องไม่ถูกแก้ไข/ลบ และไม่มีการอัปโหลดไปที่ใด
@@ -43,7 +58,9 @@ object ImageStore {
     private val SHARPEN_SHIFTS = intArrayOf(16, 8, 0)
     private const val IMPORT_MAX_SIDE = 1440
     private const val MAX_INPUT_BYTES = 60L * 1024 * 1024
+    private const val MAX_PIXELS = 120_000_000L
     private lateinit var dir: File
+    private val importLock = Mutex()
 
     // ---- Image Cache (V2.7 หัวข้อ 7) ----
     // จำกัดไม่เกิน 1/8 ของ heap (สูงสุด 48MB) และลดเหลือ 16MB บนเครื่อง RAM น้อย
@@ -106,54 +123,129 @@ object ImageStore {
     fun fileOf(name: String): File? =
         if (name.isEmpty() || name.contains('/') || name.contains('\\') || name.contains("..")) null else File(dir, name)
 
-    /** คืนชื่อไฟล์ที่บันทึก หรือ null ถ้าอ่าน/ถอดรหัสรูปไม่ได้ */
-    suspend fun import(ctx: Context, uri: Uri): String? = withContext(Dispatchers.IO) {
+    /**
+     * นำเข้ารูป: คัดลอก URI ลงไฟล์ชั่วคราวครั้งเดียว → ถอดรหัส (แก้ EXIF + ย่อ) → บันทึกในแอป
+     * ทำทีละรูปเพื่อจำกัด RAM และคืนสาเหตุที่ล้มเหลวจริง
+     */
+    suspend fun import(ctx: Context, uri: Uri): ImageImportResult = withContext(Dispatchers.IO) {
         importing.incrementAndGet()
+        var tmp: File? = null
         try {
-            val cr = ctx.contentResolver
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            cr.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: return@withContext null
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withContext null
-            if (bounds.outWidth.toLong() * bounds.outHeight > 120_000_000L) return@withContext null
-            cr.openAssetFileDescriptor(uri, "r")?.use { if (it.length > MAX_INPUT_BYTES) return@withContext null }
+            importLock.withLock {
+                val src = File.createTempFile("pick_", ".img", ctx.cacheDir).also { tmp = it }
+                val input = ctx.contentResolver.openInputStream(uri)
+                    ?: return@withLock fail("แอปต้นทางไม่ส่งข้อมูลรูปมา ลอง \"เลือกจากไฟล์\"")
+                var total = 0L
+                input.use { inp ->
+                    src.outputStream().use { out ->
+                        val buf = ByteArray(32 * 1024)
+                        while (true) {
+                            val n = inp.read(buf)
+                            if (n < 0) break
+                            total += n
+                            if (total > MAX_INPUT_BYTES) break
+                            out.write(buf, 0, n)
+                        }
+                    }
+                }
+                if (total > MAX_INPUT_BYTES) return@withLock fail("ไฟล์รูปใหญ่เกิน 60 MB")
+                if (total == 0L) return@withLock fail("ไฟล์รูปว่าง (อาจยังไม่ได้ดาวน์โหลดจากคลาวด์)")
 
-            var sample = 1
-            while (max(bounds.outWidth, bounds.outHeight) / sample > IMPORT_MAX_SIDE * 2) sample *= 2
-            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-            var bmp = cr.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) } ?: return@withContext null
+                // โหมด inJustDecodeBounds คืน null เสมอ — ต้องดูที่ outWidth/outHeight เท่านั้น
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(src.path, bounds)
+                val known = bounds.outWidth > 0 && bounds.outHeight > 0
+                if (known && bounds.outWidth.toLong() * bounds.outHeight > MAX_PIXELS) {
+                    return@withLock fail("รูปมีความละเอียดสูงเกินไป (เกิน 120 ล้านพิกเซล)")
+                }
+                val bmp = (if (Build.VERSION.SDK_INT >= 28) decodeModern(src) else null)
+                    ?: (if (known) decodeLegacy(src, bounds) else null)
+                    ?: return@withLock fail("ถอดรหัสรูปไม่ได้ (ไฟล์เสียหายหรือเครื่องไม่รองรับชนิดนี้ เช่น HEIC บน Android รุ่นเก่า)")
 
-            val orient = try {
-                cr.openInputStream(uri)?.use {
-                    ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
-                } ?: ExifInterface.ORIENTATION_NORMAL
-            } catch (e: Exception) { ExifInterface.ORIENTATION_NORMAL }
+                dir.mkdirs()
+                val png = bmp.hasAlpha()
+                val name = "img_${System.currentTimeMillis()}_${(Math.random() * 99999).toInt()}" + if (png) ".png" else ".jpg"
+                val dest = File(dir, name)
+                val saved = try {
+                    dest.outputStream().use { bmp.compress(if (png) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 90, it) }
+                } catch (e: IOException) { false } finally { bmp.recycle() }
+                if (!saved || dest.length() == 0L) {
+                    dest.delete()
+                    return@withLock fail("บันทึกรูปลงแอปไม่ได้ ตรวจพื้นที่ว่างในเครื่อง")
+                }
+                ImageImportResult.Ok(name)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: SecurityException) {
+            failed(e, "ไม่มีสิทธิ์อ่านรูปนี้ ลองเลือกใหม่")
+        } catch (e: FileNotFoundException) {
+            failed(e, "หาไฟล์รูปไม่พบ (อาจถูกลบ หรือยังไม่ได้ดาวน์โหลดจากคลาวด์)")
+        } catch (e: IOException) {
+            failed(e, "อ่านหรือคัดลอกรูปไม่สำเร็จ ตรวจพื้นที่ว่างและการเชื่อมต่อ")
+        } catch (e: OutOfMemoryError) {
+            cache.evictAll()
+            fail("หน่วยความจำไม่พอสำหรับรูปนี้ ลองรูปที่เล็กลง")
+        } catch (e: Exception) {
+            failed(e, "นำเข้ารูปไม่สำเร็จ (${e.javaClass.simpleName})")
+        } finally {
+            tmp?.delete()
+            importing.decrementAndGet()
+        }
+    }
 
-            val m = Matrix()
-            when (orient) {
-                ExifInterface.ORIENTATION_ROTATE_90 -> m.postRotate(90f)
-                ExifInterface.ORIENTATION_ROTATE_180 -> m.postRotate(180f)
-                ExifInterface.ORIENTATION_ROTATE_270 -> m.postRotate(270f)
-                ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> m.postScale(-1f, 1f)
-                ExifInterface.ORIENTATION_FLIP_VERTICAL -> m.postScale(1f, -1f)
-                ExifInterface.ORIENTATION_TRANSPOSE -> { m.postRotate(90f); m.postScale(-1f, 1f) }
-                ExifInterface.ORIENTATION_TRANSVERSE -> { m.postRotate(270f); m.postScale(-1f, 1f) }
+    private fun fail(reason: String): ImageImportResult = ImageImportResult.Fail(reason)
+
+    private fun failed(e: Exception, reason: String): ImageImportResult {
+        Log.w("ImageStore", "import failed", e)
+        return fail(reason)
+    }
+
+    /** Android 9+: ImageDecoder รองรับ HEIC/WebP และหมุนตาม EXIF ให้เอง (ห้ามหมุนซ้ำ) */
+    @RequiresApi(28)
+    private fun decodeModern(f: File): Bitmap? = try {
+        ImageDecoder.decodeBitmap(ImageDecoder.createSource(f)) { d, info, _ ->
+            d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            val w = info.size.width
+            val h = info.size.height
+            require(w.toLong() * h <= MAX_PIXELS)
+            val side = max(w, h)
+            if (side > IMPORT_MAX_SIDE) {
+                val k = IMPORT_MAX_SIDE.toFloat() / side
+                d.setTargetSize(max(1, (w * k).toInt()), max(1, (h * k).toInt()))
             }
-            val side = max(bmp.width, bmp.height)
-            if (side > IMPORT_MAX_SIDE) { val k = IMPORT_MAX_SIDE.toFloat() / side; m.postScale(k, k) }
-            if (!m.isIdentity) {
-                val t = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true)
-                if (t !== bmp) bmp.recycle()
-                bmp = t
-            }
-            val png = bmp.hasAlpha()
-            val name = "img_${System.currentTimeMillis()}_${(Math.random() * 99999).toInt()}" + if (png) ".png" else ".jpg"
-            File(dir, name).outputStream().use {
-                bmp.compress(if (png) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 90, it)
-            }
-            bmp.recycle()
-            name
-        } catch (e: Exception) { null } catch (e: OutOfMemoryError) { null }
-        finally { importing.decrementAndGet() }
+        }
+    } catch (e: Exception) {
+        Log.w("ImageStore", "ImageDecoder failed, fallback", e)
+        null
+    }
+
+    /** Android 8.x และทางสำรอง: BitmapFactory + หมุนตาม EXIF เอง */
+    private fun decodeLegacy(f: File, bounds: BitmapFactory.Options): Bitmap? {
+        var sample = 1
+        while (max(bounds.outWidth, bounds.outHeight) / sample > IMPORT_MAX_SIDE * 2) sample *= 2
+        var bmp = BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
+        val orient = try {
+            ExifInterface(f).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+        } catch (e: Exception) { ExifInterface.ORIENTATION_NORMAL }
+        val m = Matrix()
+        when (orient) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> m.postRotate(90f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> m.postRotate(180f)
+            ExifInterface.ORIENTATION_ROTATE_270 -> m.postRotate(270f)
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> m.postScale(-1f, 1f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> m.postScale(1f, -1f)
+            ExifInterface.ORIENTATION_TRANSPOSE -> { m.postRotate(90f); m.postScale(-1f, 1f) }
+            ExifInterface.ORIENTATION_TRANSVERSE -> { m.postRotate(270f); m.postScale(-1f, 1f) }
+        }
+        val side = max(bmp.width, bmp.height)
+        if (side > IMPORT_MAX_SIDE) { val k = IMPORT_MAX_SIDE.toFloat() / side; m.postScale(k, k) }
+        if (!m.isIdentity) {
+            val t = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true)
+            if (t !== bmp) bmp.recycle()
+            bmp = t
+        }
+        return bmp
     }
 
     /** ดูในแคชอย่างเดียว (ไม่ถอดรหัส) — ใช้เป็นค่าเริ่มต้นของ UI เพื่อไม่ต้อง recompose ซ้ำเมื่อรูปอยู่ในแคชแล้ว */

@@ -9,6 +9,9 @@
     <!-- V2.8 Part 2: ขอตอนผู้ใช้กดปุ่มไมค์เท่านั้น ไม่มี Foreground Service ไมค์ -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <!-- V2.9: ขอเมื่อผู้ใช้กด "ใช้ตำแหน่งปัจจุบัน" เท่านั้น ไม่มีสิทธิ์ตำแหน่งเบื้องหลัง -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-feature android:name="android.hardware.location" android:required="false" />
 
     <queries>
         <!-- Android 11+: มองเห็นบริการรู้จำเสียง/อ่านออกเสียงของระบบ -->
