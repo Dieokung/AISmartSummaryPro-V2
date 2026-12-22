@@ -149,7 +149,7 @@ private fun Root(vm: MainViewModel, pendingRoute: MutableState<String?>) {
             page("home") { HomeScreen(vm, ::go) }
             page("inbox") { InboxScreen(vm) { go("search") } }
             page("assistant") { ChatScreen(vm, ::go) }
-            page("voice") { VoiceScreen(vm, ::go) { nav.popBackStack() } }
+            page("voice") { VoiceScreen(vm, ::go, { nav.popBackStack() }) }
             page("reminders") { ReminderScreen(vm) }
             page("briefing") { BriefingScreen(vm) { nav.popBackStack() } }
             page("analytics") { AnalyticsScreen(vm) { nav.popBackStack() } }
