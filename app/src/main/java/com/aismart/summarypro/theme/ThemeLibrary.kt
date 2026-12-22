@@ -29,7 +29,7 @@ sealed class ThemeImport {
  * - ธีมแต่ละชุด = ไฟล์ JSON หนึ่งไฟล์ใน filesDir/theme/lib/<id>.json (สี รูป การตั้งค่าปรับรูป Animation Notification ทั้งหมด)
  * - ไฟล์รูปอยู่ที่ filesDir/theme_images (ไม่ซ้ำกัน ธีมหลายชุดอ้างไฟล์เดียวกันได้ เพราะรูปไม่ถูกแก้ ค่าปรับเก็บใน JSON)
  * - index.json เก็บธีมที่ใช้งานอยู่และลำดับ  ทุกอย่างอยู่ในแคชหน่วยความจำ สลับธีมจึงทันที ไม่ต้องอ่านไฟล์
- * - ไฟล์ส่งออก = zip (theme.json + images/*) นำเข้าผ่าน ImageStore.import เสมอ → ตรวจรูป/ย่อขนาดซ้ำ กันไฟล์แปลกปลอม
+ * - ไฟล์ส่งออก = zip (theme.json + โฟลเดอร์ images) นำเข้าผ่าน ImageStore.import เสมอ → ตรวจรูป/ย่อขนาดซ้ำ กันไฟล์แปลกปลอม
  */
 object ThemeLibrary {
     const val MAX_THEMES = 20
