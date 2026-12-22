@@ -121,8 +121,10 @@ fun HomeScreen(vm: MainViewModel, go: (String) -> Unit) {
         else if (!cur.aiConsent) item { WarnCard("AI ยังปิดอยู่ ข้อความจะไม่ถูกส่งออกจากเครื่อง (จึงยังไม่มีการจัดหมวด)", "เปิดใช้งาน AI") { go("ai") } }
 
         // V2.9: อากาศ + ฟุตบอล
-        item(key = "weather") { WeatherCard(vm, cur) }
-        item(key = "football") { FootballCard(vm, cur) }
+        item(key = "quick") { DashToggle("quick", "ทางลัด") { QuickCard(go) } }
+        item(key = "music") { DashToggle("music", "เพลง") { MusicCard { go("music") } } }
+        item(key = "weather") { DashToggle("weather", if ("weather" == "weather") "สภาพอากาศ" else "ฟุตบอล") { WeatherCard(vm, cur) } }
+        item(key = "football") { DashToggle("football", if ("football" == "weather") "สภาพอากาศ" else "ฟุตบอล") { FootballCard(vm, cur) } }
 
         // 2. Today's Briefing
         item {

@@ -7,6 +7,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Column
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.core.tween
@@ -66,6 +67,12 @@ class MainActivity : ComponentActivity() {
         pendingRoute.value = intent.getStringExtra("route")
     }
 
+    override fun onStop() {
+        super.onStop()
+        // ยังไม่มี Foreground Service: หยุดเพลงเมื่อออกจากแอป (ไม่หยุดตอนหมุนจอ)
+        if (!isChangingConfigurations) com.aismart.summarypro.ui.Music.pause()
+    }
+
     override fun onResume() {
         super.onResume()
         ThemeRuntime.refreshSystem(this)
@@ -120,6 +127,8 @@ private fun Root(vm: MainViewModel, pendingRoute: MutableState<String?>) {
         contentColor = TextMain,
         bottomBar = {
             if (route == null || tabs.any { it.route == route }) {
+                Column {
+                com.aismart.summarypro.ui.MiniPlayer { go("music") }
                 NavigationBar(containerColor = Surface1.copy(alpha = 0.94f)) {
                     tabs.forEach { t ->
                         NavigationBarItem(
@@ -135,6 +144,7 @@ private fun Root(vm: MainViewModel, pendingRoute: MutableState<String?>) {
                         )
                     }
                 }
+                }
             }
         }
     ) { pad ->
@@ -149,7 +159,7 @@ private fun Root(vm: MainViewModel, pendingRoute: MutableState<String?>) {
             page("home") { HomeScreen(vm, ::go) }
             page("inbox") { InboxScreen(vm) { go("search") } }
             page("assistant") { ChatScreen(vm, ::go) }
-            page("voice") { VoiceScreen(vm, ::go, { nav.popBackStack() }) }
+            page("voice") { VoiceScreen(vm, ::go) { nav.popBackStack() } }
             page("reminders") { ReminderScreen(vm) }
             page("briefing") { BriefingScreen(vm) { nav.popBackStack() } }
             page("analytics") { AnalyticsScreen(vm) { nav.popBackStack() } }
@@ -161,9 +171,13 @@ private fun Root(vm: MainViewModel, pendingRoute: MutableState<String?>) {
             page("popup") { PopupCustomScreen(vm, ::go) { nav.popBackStack() } }
             page("settings") { GeneralSettingsScreen(vm) { nav.popBackStack() } }
             page("studio") { StudioScreen(vm) { nav.popBackStack() } }
+            page("myai") { com.aismart.summarypro.ui.MyAiScreen { go("voice") } }
+            page("seasonal") { com.aismart.summarypro.ui.SeasonalScreen { nav.popBackStack() } }
+            page("music") { com.aismart.summarypro.ui.MusicScreen { nav.popBackStack() } }
             page("privacy") { PrivacyScreen(vm) { nav.popBackStack() } }
         }
     }
+    com.aismart.summarypro.ui.SeasonalOverlay(route)
     ThemeSwitchVeil()
     }
     }

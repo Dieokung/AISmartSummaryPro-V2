@@ -111,11 +111,12 @@ class SpeechOutput(context: Context, private val post: (() -> Unit) -> Unit, pri
             if (v != null && v.locale.language == loc.language) t.voice = v
         }
         t.setSpeechRate(rate.coerceIn(0.5f, 2.0f))
+        t.setPitch(com.aismart.summarypro.data.MyAi.num("pitch", 100) / 100f)
         val chunks = chunk(text, (try { TextToSpeech.getMaxSpeechInputLength() } catch (e: Exception) { 3900 }).coerceAtMost(900))
         token++
         remaining = chunks.size
         chunks.forEachIndexed { i, c ->
-            val res = t.speak(c, if (i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, Bundle(), "u${token}_$i")
+            val res = t.speak(c, if (i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, com.aismart.summarypro.data.MyAi.num("volume", 100) / 100f) }, "u${token}_$i")
             if (res != TextToSpeech.SUCCESS) { cb.onFail(false); return false }
         }
         return true

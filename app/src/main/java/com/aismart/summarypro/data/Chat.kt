@@ -78,6 +78,7 @@ object ChatEngine {
                 .put("now", isoNow())
                 .put("question", Redact.mask(question).take(500))
                 .put("history", h)
+                .put("persona", Redact.mask(MyAi.persona()))
                 .put("data", JSONObject().put("scopeDays", s.chatScopeDays).put("messages", ma).put("summaries", sa).put("reminders", ra))
 
             try {

@@ -21,6 +21,7 @@ class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        com.aismart.summarypro.data.MyAi.app = this
         ThemeRuntime.init(this)
         ContextCompat.registerReceiver(
             this, powerReceiver, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED),

@@ -1,5 +1,7 @@
 package com.aismart.summarypro.voice
 
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.app.Application
 import android.os.Handler
 import android.os.Looper
@@ -89,8 +91,28 @@ class VoiceViewModel(app: Application) : AndroidViewModel(app) {
 
     val micAvailable: Boolean get() = stt.isAvailable()
 
+    // ---------------- Audio Focus: พักเสียงแอปอื่นระหว่างฟัง/พูด ----------------
+    private val audio = app.getSystemService(AudioManager::class.java)
+    private var focus: AudioFocusRequest? = null
+
     init {
-        viewModelScope.launch { _phase.collect { VoiceLaunch.listening = it == VPhase.LISTENING } }
+        viewModelScope.launch {
+            _phase.collect {
+                VoiceLaunch.listening = it == VPhase.LISTENING
+                audioFocus(it == VPhase.LISTENING || it == VPhase.SPEAKING)
+            }
+        }
+    }
+
+    private fun audioFocus(want: Boolean) {
+        if (want && focus == null) {
+            focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                .setOnAudioFocusChangeListener { c -> if (c < 0) stopSpeaking() }
+                .build().also { audio.requestAudioFocus(it) }
+        } else if (!want) {
+            focus?.let { audio.abandonAudioFocusRequest(it) }
+            focus = null
+        }
     }
 
     // ---------------- Push-to-Talk ----------------

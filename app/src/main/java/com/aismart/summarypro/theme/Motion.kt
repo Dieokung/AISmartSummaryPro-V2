@@ -118,7 +118,6 @@ object Motion {
  * Blur Transition: หน้าที่กำลังเข้า/ออกจะเบลอแล้วคมขึ้น (Android 12+ และเปิดไว้เท่านั้น เพราะใช้ GPU)
  * ใช้ภายใน composable() ของ NavHost
  */
-@OptIn(ExperimentalTransitionApi::class, ExperimentalAnimationApi::class)
 @Composable
 fun AnimatedContentScope.PageFx(content: @Composable () -> Unit) {
     val m = ThemeRuntime.motion

@@ -468,6 +468,9 @@ fun PrivacyScreen(vm: MainViewModel, back: () -> Unit) {
 @Composable
 fun MoreScreen(go: (String) -> Unit) {
     Page("เพิ่มเติม") {
+        item { hub("เอฟเฟกต์ตามฤดูกาล", "หิมะ ฝน ใบไม้ และอื่น ๆ", Icons.Outlined.AutoAwesome) { go("seasonal") } }
+        item { hub("Music Center", "นำเข้าและเล่นเพลงจากเครื่อง", Icons.Outlined.AutoAwesome) { go("music") } }
+        item { hub("AI ของฉัน", "โปรไฟล์ ตัวตน AI เสียง และจิบิ", Icons.Outlined.AutoAwesome) { go("myai") } }
         item { hub("Voice Assistant", "สั่งด้วยเสียง ถามเรื่องแจ้งเตือน ฟังคำตอบ (กดไมค์เองทุกครั้ง)", Icons.Outlined.Mic) { go("voice") } }
         item { hub("Daily AI Briefing", "รายงานสรุปประจำวัน ดูย้อนหลังได้", Icons.Outlined.AutoAwesome) { go("briefing") } }
         item { hub("สถิติการแจ้งเตือน", "รายวัน แอปที่ส่งมากสุด สัดส่วนประเภท ช่วงเวลา", Icons.Outlined.BarChart) { go("analytics") } }

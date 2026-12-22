@@ -60,7 +60,7 @@ fun DrawScope.drawAdjusted(
         rotate(a.rotation, Offset.Zero)
         scale(s, s, Offset.Zero)
     }) {
-        drawImage(img, topLeft = Offset(-bw / 2f, -bh / 2f), alpha = a.opacity, colorFilter = cf)
+        drawImage(img, topLeft = Offset(-bw / 2f, -bh / 2f), alpha = a.opacity, colorFilter = cf, filterQuality = FilterQuality.Medium)
     }
 }
 

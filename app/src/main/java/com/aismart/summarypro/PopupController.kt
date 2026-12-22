@@ -1,5 +1,10 @@
 package com.aismart.summarypro
 
+import android.app.Application
+import androidx.compose.foundation.layout.Column
+import com.aismart.summarypro.ui.FloatingVoicePanel
+import com.aismart.summarypro.voice.VPhase
+import com.aismart.summarypro.voice.VoiceViewModel
 import android.Manifest
 import android.app.PendingIntent
 import android.content.Context
@@ -128,6 +133,9 @@ object PopupController {
 
     /** ความกว้างตามตัวเลือก เล็ก/กลาง/ใหญ่ (ใช้เมื่อผู้ใช้ยังไม่ได้ลากปรับขนาดเอง) */
     fun presetWidthDp(size: Int) = when (size) { 0 -> 280; 2 -> 360; else -> 320 }
+
+    private val voiceOpen = mutableStateOf(false)
+    private var voice: VoiceViewModel? = null     // ใช้อินสแตนซ์เดียว ปล่อยไมค์/TTS ด้วย shutdown()
 
     private var root: DragFrame? = null
     private var owner: OverlayOwner? = null
@@ -266,7 +274,7 @@ object PopupController {
             fun relayout() { runCatching { manager.updateViewLayout(frame, params) } }
             frame = DragFrame(
                 app, (64 * density).toInt(), (44 * density).toInt(),
-                isMini = { mini.value },
+                isMini = { mini.value && !voiceOpen.value },
                 miniButtonPx = (48 * density).toInt(),
                 onMove = { dx, dy ->
                     val halfSpace = ((dm.widthPixels - frame.width) / 2).coerceAtLeast(0)
@@ -298,6 +306,7 @@ object PopupController {
             val cv = ComposeView(app).apply {
                 setContent {
                     AppTheme(scaleUi = false) {
+                        Column {
                         PopupContent(
                             items = items.value,
                             widthDp = widthDp.intValue,
@@ -311,13 +320,26 @@ object PopupController {
                             },
                             onPin = { id -> pin(id) },
                             onToggleMini = {
+                                closeVoice()
                                 val next = !mini.value
                                 mini.value = next
                                 scope.launch { Prefs(app).set(K.popupMini, next) }
                             },
                             onRemoved = { remove() },
-                            onMic = { openVoice(app) }
+                            onMic = { floatingVoice(app) }
                         )
+                        val vm = voice
+                        if (voiceOpen.value && vm != null) FloatingVoicePanel(
+                            voiceVm = vm,
+                            widthDp = if (mini.value) 280 else widthDp.intValue,
+                            onMic = { floatingVoice(app) },
+                            onOpenApp = { route ->
+                                closeVoice()
+                                runCatching { app.startActivity(openIntent(app, route)) }
+                            },
+                            onClose = { closeVoice() }
+                        )
+                        }
                     }
                 }
             }
@@ -343,7 +365,25 @@ object PopupController {
         }
     }
 
+    /** ปุ่มไมค์: คุยใน Popup ได้เลย ถ้ายังไม่มีสิทธิ์ไมค์จึงเปิดแอปเพื่อขอสิทธิ์ (Overlay ขอเองไม่ได้) */
+    private fun floatingVoice(app: Context) {
+        if (app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            openVoice(app)
+            return
+        }
+        val vm = voice ?: VoiceViewModel(app.applicationContext as Application).also { voice = it }
+        if (!voiceOpen.value) mini.value = true    // ย่อชั่วคราว (ไม่บันทึก) ให้แผงเสียงไม่ล้นจอ
+        voiceOpen.value = true
+        if (vm.phase.value == VPhase.LISTENING) vm.stopListening() else vm.startListening()
+    }
+
+    private fun closeVoice() {
+        voiceOpen.value = false
+        voice?.shutdown()
+    }
+
     private fun closeAndMarkSeen() {
+        closeVoice()
         val ids = items.value.map { it.id }
         val app = root?.context?.applicationContext
         if (app != null && ids.isNotEmpty()) {
@@ -363,6 +403,7 @@ object PopupController {
 
     @MainThread
     private fun remove() {
+        closeVoice()
         root?.let { r ->
             runCatching { wm?.removeView(r) }
             (r.getChildAt(0) as? ComposeView)?.disposeComposition()   // V2.8: ปล่อย Composition ทันที
